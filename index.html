@@ -145,6 +145,8 @@
     padding:12px 20px;border-radius:30px;font-size:14px;font-weight:600;z-index:200;opacity:0;
     transition:opacity .25s;pointer-events:none;max-width:90%;text-align:center}
   .toast.show{opacity:1}
+  /* a ficha em que a pessoa estava, ao voltar para a lista (04/12/2026) */
+  .saved-item.voltou{box-shadow:0 0 0 3px #FFCC00;background:#FFFBEA}
   .saved-item{border:1px solid var(--borda);border-radius:10px;padding:10px 12px;margin-bottom:8px;
     display:flex;justify-content:space-between;align-items:center;font-size:13px;background:#fafafa}
   .mini{font-size:11px;color:#888}
@@ -276,6 +278,8 @@
     <div class="body">
       <label>Cliente <span class="req">*</span></label>
       <input type="text" id="cliente" placeholder="Nome do cliente" list="clientesLista">
+      <!-- entrada repetida (04/12/2026): preenchido pelo _checarRepetida() -->
+      <div id="avisoRepetida" class="hide" style="margin-top:8px"></div>
       <datalist id="clientesLista"></datalist>
       <datalist id="produtosLista"></datalist>
       <div class="row">
@@ -740,8 +744,8 @@ const pecasState={}; // id -> {cb:'', visual:{}}
    estiver diferente do dos outros, aquele aparelho está atrasado.
    ATENÇÃO: "R 02-1" é a revisão do FORMULÁRIO (documento do SGQ) e não muda
    junto — são coisas diferentes. */
-const APP_VERSAO='v82';
-const APP_DATA='30/09/2026';
+const APP_VERSAO='v83';
+const APP_DATA='06/12/2026';
 const SHEET_URL_PADRAO='https://script.google.com/macros/s/AKfycby1_Z5dh1Ug3lZe-ZPft0jGvdNpUB7celSCpWeY25q7Vb9YctDB81gKXrnYJRn1fWHlAw/exec';
 const CHAVE='petro-r02-9f4c1a';
 let SHEET_URL=localStorage.getItem('petro_sheetUrl')||SHEET_URL_PADRAO;
@@ -846,6 +850,10 @@ function aplicarTipoFicha(){
   /* O item 8 só se chama "e arquivos" quando os arquivos estão dentro dele. */
   var _t8=document.getElementById('tit8');
   if(_t8)_t8.textContent = so ? 'Fotos' : 'Fotos e arquivos';
+  /* O Produto segue o tipo da ficha: trocar para "Só orçamento" o traz à tela
+     e voltar para "Peça recebida" o devolve à regra de sempre (só aparece
+     depois que a ficha sai da admissão). 04/12/2026 */
+  if(typeof _aplicaProduto==='function')_aplicaProduto();
   /* A assinatura depende das duas perguntas (tipo de ficha e tipo de serviço),
      então quem decide é sempre o aplicarModoServico. */
   if(typeof aplicarModoServico==='function')aplicarModoServico();
@@ -2155,6 +2163,18 @@ function rmPeca(id){
 }
 function renumPecas(){
   document.querySelectorAll('.peca .ph b').forEach((b,i)=>b.textContent='Peça '+(i+1));
+  /* 04/12/2026 — tirar a peça 2 de três faz a 3 virar 2: o carimbo gravado
+     nos anexos tem de acompanhar, senão o desenho passa a apontar para o item
+     errado depois de salvar. O anexo da peça que saiu perde o vínculo e volta
+     a ser arquivo geral da ficha — continua anexado, só sem dono. */
+  try{
+    (typeof anexos!=='undefined'&&anexos?anexos:[]).forEach(function(a){
+      if(!a||a.pecaPid==null)return;
+      var n=_numeroDaPeca(a.pecaPid);
+      if(n)a.pecaIdx=n-1; else { delete a.pecaPid; delete a.pecaIdx; }
+    });
+    if(typeof renderAnexos==='function')renderAnexos();
+  }catch(e){}
 }
 
 // ---- inspeção visual: sub-itens (ponteira / furo) ----
@@ -2216,7 +2236,7 @@ function renderDesenho(id){ setTimeout(function(){try{renderTodasFotos();}catch(
   box.innerHTML=f
     ? `<div class="subthumb"><img src="${f}"><button type="button" class="subrmfoto" onclick="desenhoDelFoto(${id})">×</button></div>`
     : `<label class="subfotobtn">📎 Desenho: foto ou arquivo<input type="file" accept="application/pdf,image/*" hidden onchange="desenhoFoto(${id},event)"></label>`
-      + _dicaDesenhoPdf();
+      + _dicaDesenhoPdf(id);
 }
 /* O PDF do desenho não cabe dentro da peça: a peça guarda `desenhoFoto`, que é
    uma IMAGEM e é usada como imagem em três lugares (as fotos que sobem, a
@@ -2224,14 +2244,43 @@ function renderDesenho(id){ setTimeout(function(){try{renderTodasFotos();}catch(
    quebrada. Então ele vai para Arquivos do cliente, que já sabe carregar PDF,
    já viaja no e-mail e já é alcançado pelas três limpezas — e o campo do
    desenho DIZ onde o arquivo foi parar, senão quem anexou acha que perdeu. */
-function _dicaDesenhoPdf(){
-  var ps=(typeof anexos!=='undefined'&&anexos?anexos:[]).filter(function(a){
+/* ═══ A DICA DO PDF É DO ITEM, QUANDO DÁ PARA SABER — 04/12/2026 ════════
+   Antes listava todos os PDFs da ficha dentro de todos os itens: o aviso da
+   peça 1 e o da peça 3 eram idênticos, o que é o mesmo que não dizer nada.
+
+   ⚠ Mas carimbo só exclui quando EXISTE. PDF sem dono — anexado pelo bloco
+   "Arquivos do cliente", ou vindo de ficha antiga, de antes deste carimbo —
+   continua sendo mostrado em todos os itens, como sempre foi: ele pode muito
+   bem ser o desenho desta peça, e esconder o nome faria quem anexou achar que
+   perdeu o arquivo. Esconder só vale para o que tem dono declarado e o dono
+   é outro. */
+function _dicaDesenhoPdf(id){
+  var todos=(typeof anexos!=='undefined'&&anexos?anexos:[]).filter(function(a){
     return /pdf/i.test((a&&a.tipo)||'');
   });
-  if(!ps.length)return '';
-  var nomes=ps.map(function(a){return a.nome||'arquivo';}).join(' · ');
-  return '<div class="hint" style="margin-top:4px;color:#8a6d00">📎 PDF do cliente nesta ficha: <b>'
-    +_esc(nomes)+'</b> — fica em <b>Arquivos do cliente</b> e vai junto no e-mail.</div>';
+  if(!todos.length)return '';
+  var n=(id==null)?0:_numeroDaPeca(id);
+  var meus=[], semDono=[], deOutros=0;
+  todos.forEach(function(a){
+    var it=_itemDoAnexo(a);
+    if(!it)semDono.push(a);
+    else if(it===n)meus.push(a);
+    else deOutros++;
+  });
+  var listar=meus.concat(semDono);
+  if(listar.length){
+    var nomes=listar.map(function(a){return a.nome||'arquivo';}).join(' · ');
+    var rot=(meus.length&&!semDono.length)?('Desenho desta peça'):('PDF do cliente nesta ficha');
+    return '<div class="hint" style="margin-top:4px;color:#8a6d00">\ud83d\udcce '+rot+': <b>'
+      +_esc(nomes)+'</b> — fica em <b>Arquivos do cliente</b> e vai junto no e-mail.'
+      +(deOutros?(' Outro'+(deOutros>1?'s '+deOutros:'')+' PDF desta ficha é de outro item.'):'')
+      +'</div>';
+  }
+  /* só há PDF de outros itens: avisa que existe, sem o nome — nome de outra
+     peça aqui é justamente o que confundia */
+  return '<div class="hint" style="margin-top:4px;opacity:.75">Esta peça ainda não tem desenho anexado. '
+    +'Os '+deOutros+' PDF'+(deOutros>1?'s':'')+' em <b>Arquivos do cliente</b> são de outro'
+    +(deOutros>1?'s itens':' item')+'.</div>';
 }
 /* ═══ O DESENHO CHEGA EM PDF — 03/11/2026 ═══════════════════════════════
    Segundo lugar da mesma queixa da Suzana: *"para que elas consigam fazer pelo
@@ -2262,15 +2311,47 @@ function desenhoFoto(id,e){
   }
   var r=new FileReader();
   r.onload=function(ev){
-    anexos.push({nome:f.name, tipo:f.type, src:ev.target.result});
+    /* carimbo do item (04/12/2026): sem ele o arquivo chega na etapa
+       seguinte sem dono, e com 3 peças ninguém sabe qual desenho é de qual */
+    anexos.push({nome:f.name, tipo:f.type, src:ev.target.result,
+                 pecaPid:id, pecaIdx:Math.max(0,_numeroDaPeca(id)-1)});
     renderAnexos();
     renderDesenho(id);
-    toast('Desenho anexado: '+f.name+' — está em Arquivos do cliente');
+    var _ni=_numeroDaPeca(id);
+    toast('Desenho da peça '+(_ni||'?')+' anexado: '+f.name+' — está em Arquivos do cliente');
   };
   r.onerror=function(){ toast('Não consegui ler "'+f.name+'"'); };
   r.readAsDataURL(f);
 }
 function desenhoDelFoto(id){pecasState[id].desenhoFoto='';renderDesenho(id);}
+/* ═══ DE QUAL ITEM É ESTE DESENHO — 04/12/2026 ════════════════════
+   Pedido da Mari: *"anexo cada desenho em cada item e não aparece depois nas
+   próximas etapas."*
+
+   O desenho em PDF não cabe dentro da peça (ver desenhoFoto) e vai para
+   Arquivos do cliente. Até aqui está certo — o que faltava era o vínculo:
+   três desenhos de três itens viravam três arquivos soltos, e o aviso dentro
+   de CADA item listava os três. Quem abre na etapa seguinte não tem como
+   saber qual desenho é de qual peça.
+
+   Agora o anexo nasce carimbado com o item. O carimbo é duplo de propósito:
+   `pecaPid` é o id interno, que vale enquanto o formulário está aberto e
+   acompanha a remoção de uma peça do meio; `pecaIdx` é a posição gravada,
+   que é o que sobra depois de salvar e reabrir (o pid é criado de novo a
+   cada abertura). */
+function _numeroDaPeca(id){
+  var ps=[].slice.call(document.querySelectorAll('.peca'));
+  for(var i=0;i<ps.length;i++){ if(ps[i].id==='peca-'+id)return i+1; }
+  return 0;
+}
+/* Rótulo do anexo: prefere a posição ATUAL da peça (formulário aberto) e
+   cai para a posição gravada quando a ficha vem da planilha. */
+function _itemDoAnexo(a){
+  if(!a)return 0;
+  if(a.pecaPid!=null){ var n=_numeroDaPeca(a.pecaPid); if(n)return n; }
+  if(a.pecaIdx!=null)return (+a.pecaIdx)+1;
+  return 0;
+}
 function frisoTipoChange(sel){const box=sel.closest('.acabmed');if(!box)return;const dim=box.querySelector('.frisoDim');if(dim)dim.classList.toggle('hide',sel.value==='Padrão');}
 // botão "NA" ao lado de cada campo numérico (teclado numérico não digita letras)
 /* ═══ O BOTÃO "NA" EM TODOS OS CAMPOS — 26/08/2026 ═════════════════════════
@@ -2372,7 +2453,11 @@ function renderAnexos(){
       'background:#FFF8DC;border-left:4px solid #FFCC00;border-radius:6px;font-size:13px">'+
       '<span style="font-size:16px">'+(ehPdf?'📄':'🖼️')+'</span>'+
       '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+
-        _esc(a.nome||'arquivo')+' <span style="opacity:.7">('+(kb>=1024?((kb/1024).toFixed(1)+' MB'):(kb+' KB'))+')</span></span>'+
+        _esc(a.nome||'arquivo')+' <span style="opacity:.7">('+(kb>=1024?((kb/1024).toFixed(1)+' MB'):(kb+' KB'))+')</span>'+
+        /* de qual item veio (04/12/2026): o arquivo mora numa lista só, então
+           o vínculo com a peça precisa estar escrito aqui */
+        (_itemDoAnexo(a)?('<span style="color:#8a6d00;font-weight:700"> · desenho da peça '+_itemDoAnexo(a)+'</span>'):'')+
+      '</span>'+
       '<button type="button" class="ic" title="Abrir" onclick="abrirAnexo('+i+')">👁</button>'+
       '<button type="button" class="ic icdel" title="Tirar" onclick="delAnexo('+i+')">×</button>'+
     '</div>';
@@ -2861,6 +2946,7 @@ function salvarFicha(enviarDepois){
   if(typeof _fotosEnviarNuvem==='function')_fotosEnviarNuvem(d); // sobe as fotos pra nuvem (chegam nas outras áreas)
   editId=null;
   limparForm(false);
+  _marcarVolta(d.id);   // 04/12/2026 — vale para a ficha nova também
   verTab('lista');
   if(enviarDepois){ openEnviar(d.id); }
   else { toast(d.soOrcamento==='Sim'?'Solicitação de orçamento salva':'Recebimento salvo'); }
@@ -3153,6 +3239,7 @@ function confirmarEnviar(){
        O aviso diz as duas coisas, para ninguém achar que o envio falhou. */
     if(!_mandaEmail){
       var lbl0=document.getElementById('origemLbl');
+      _marcarVolta(dd&&dd.id?dd.id:_enviarId);   // 04/12/2026 — este caminho de saída também
       renderFromArray(LISTA_ATUAL,lbl0?lbl0.textContent:'',ACOES_ATUAL);
       toast('Enviado para '+nomeArea+' ✓ — sem avaria, não mandei e-mail');
       return;
@@ -3181,6 +3268,7 @@ function confirmarEnviar(){
         .catch(function(){ postSheet(SHEET_URL,payload); });
     }
     var lbl=document.getElementById('origemLbl');
+    _marcarVolta(dd&&dd.id?dd.id:_enviarId);   // 04/12/2026
     renderFromArray(LISTA_ATUAL,lbl?lbl.textContent:'',ACOES_ATUAL);
     toast('Enviado para '+nomeArea+' ✓');
   }
@@ -3278,7 +3366,15 @@ function coletar(pecas){
     /* Anexos do cliente (28/10/2026). Como as fotos, o conteúdo sai daqui antes
        de ir para a nuvem (ver _fotosEnviarNuvem) — o que fica na ficha é a
        lista; o arquivo mesmo mora no Storage. */
-    anexos:anexos.map(function(a){return {nome:a.nome,tipo:a.tipo,src:a.src};}),
+    /* pecaIdx vai junto (04/12/2026): é o vínculo do desenho com o item, e sem
+       ele o carimbo morria no salvar — que é exatamente o "não aparece depois
+       nas próximas etapas" da queixa. pecaPid fica de fora de propósito: é id
+       de sessão, muda a cada abertura e não significa nada em outro aparelho. */
+    anexos:anexos.map(function(a){
+      var o={nome:a.nome,tipo:a.tipo,src:a.src};
+      if(a.pecaIdx!=null)o.pecaIdx=a.pecaIdx;
+      return o;
+    }),
     obs:val('obs'),
     /* SÓ ORÇAMENTO — 23/10/2026. Gravado como 'Sim' ou vazio, nunca como
        true/false: o valor vai para uma célula da planilha e volta de lá como
@@ -3654,9 +3750,18 @@ function gerarPDFdoc(d,semFotos){
        O quadro também ficou mais quadrado (4 por linha em vez de 5): com
        fotos em pé e deitadas misturadas, um quadro muito largo deixava as
        verticais minúsculas. */
+    /* 04/12/2026 — cada quadro leva embaixo de qual peça saiu. A galeria
+       juntava os desenhos de todas as peças numa fileira só: com 4 itens,
+       quem recebe o PDF na etapa seguinte vê 4 desenhos e nenhum nome.
+       `list` aceita texto (como antes) ou {src,rot}. */
     var cols=4,gap=4,fw=(CW-(cols-1)*gap)/cols,fh=fw*0.85,col=0;
-    list.forEach(function(src){
-      if(col===0)ensure(fh+gap+2);
+    var _temRot=list.some(function(x){ return x && typeof x==='object' && x.rot; });
+    var _hRot=_temRot?3.6:0;
+    list.forEach(function(item){
+      var src=(item&&typeof item==='object')?item.src:item;
+      var rot=(item&&typeof item==='object')?(item.rot||''):'';
+      if(!src)return;
+      if(col===0)ensure(fh+_hRot+gap+2);
       var px=M+col*(fw+gap);
       var lw=fw, lh=fh, ox=0, oy=0;
       try{
@@ -3669,20 +3774,31 @@ function gerarPDFdoc(d,semFotos){
       }catch(e){ /* sem as medidas, desenha como antes */ }
       try{doc.addImage(src,'JPEG',px+ox,y+oy,lw,lh);}catch(e){try{doc.addImage(src,'PNG',px+ox,y+oy,lw,lh);}catch(e2){}}
       doc.setDrawColor(200,200,200);doc.rect(px,y,fw,fh);
-      col++; if(col>=cols){col=0;y+=fh+gap;}
+      if(_temRot){
+        doc.setFont('helvetica','bold');doc.setFontSize(7);doc.setTextColor(60,60,60);
+        var _r=String(rot||'');
+        /* nome comprido não invade o quadro do lado */
+        while(_r && doc.getTextWidth(_r)>fw-1) _r=_r.slice(0,-1);
+        doc.text(_r,px,y+fh+2.7);
+        doc.setTextColor(0,0,0);
+      }
+      col++; if(col>=cols){col=0;y+=fh+_hRot+gap;}
     });
-    if(col!==0)y+=fh+gap;
+    if(col!==0)y+=fh+_hRot+gap;
     y+=2;
   }
   function drawFotosPDF(){
     if(semFotos)return;   // versão de impressão: sem galeria
     var pecaFotos=[],ponteiras=[],furos=[],desenhos=[];
     function _fde(x){ return (typeof x==='string')?x:(x&&x.foto)||''; }
-    (d.pecas||[]).forEach(function(p){
-      (p.fotosPeca||[]).forEach(function(f){if(f)pecaFotos.push(f);});
-      (p.ponteiras||[]).forEach(function(x){var f=_fde(x);if(f)ponteiras.push(f);});
-      (p.furos||[]).forEach(function(x){var f=_fde(x);if(f)furos.push(f);});
-      if(p.desenhoFoto)desenhos.push(p.desenhoFoto);
+    /* 04/12/2026 — com o número do item, que é o que faltava para quem lê
+       o PDF na etapa seguinte saber de qual peça é cada imagem */
+    (d.pecas||[]).forEach(function(p,pi){
+      var _n='Peça '+(pi+1);
+      (p.fotosPeca||[]).forEach(function(f){if(f)pecaFotos.push({src:f,rot:_n});});
+      (p.ponteiras||[]).forEach(function(x){var f=_fde(x);if(f)ponteiras.push({src:f,rot:_n});});
+      (p.furos||[]).forEach(function(x){var f=_fde(x);if(f)furos.push({src:f,rot:_n});});
+      if(p.desenhoFoto)desenhos.push({src:p.desenhoFoto,rot:_n});
     });
     var gerais=(d.fotos||[]).filter(function(f){return !!f;});
     _galeria('FOTOS DAS PEÇAS',pecaFotos);
@@ -4502,6 +4618,82 @@ function atualizarClientes(){
   if(pl)pl.innerHTML=Object.keys(prodSet).sort((a,b)=>a.localeCompare(b))
     .map(v=>'<option value="'+v.replace(/"/g,'&quot;')+'">').join('');
 }
+/* ═══ JÁ EXISTE UMA ENTRADA DESTE CLIENTE — 04/12/2026 ═══════════════
+   Pedido da Mari: *"quando tem 1 orçamento já enviado ao cliente, a expedição
+   poder ver que já existe uma entrada antes de lançar outra entrada igual.
+   Ficam informações distintas em cada entrada."*
+
+   De onde vem o problema: a solicitação de orçamento (sem peça) e a admissão
+   da peça são duas fichas por decisão de 23/10 — *"não tem peça física, é só
+   solicitação"*, e a ficha de só orçamento nunca vira recebimento. Quando a
+   peça chega, nasce a segunda ficha e o trabalho fica dividido entre as duas.
+
+   O que este aviso faz, e o que de propósito NÃO faz:
+   · AVISA e oferece abrir a que já existe. NÃO trava: o mesmo cliente manda
+     dois pedidos diferentes no mesmo dia, e travar seria pior que o problema
+     — vale a regra do projeto, preenchimento avisa e nunca decide o caminho.
+   · NÃO junta as duas fichas sozinho, nem transforma uma na outra: isso
+     mudaria a decisão de 23/10, que não é minha para mudar.
+   · Só olha ficha PENDENTE. Cliente antigo e já atendido avisaria sempre, e
+     aviso que aparece sempre ninguém lê.
+   · Só no lançamento NOVO (editId vazio): reabrir uma ficha para corrigir não
+     é lançar outra. */
+function _fichasAbertasDoCliente(nome){
+  var alvo=String(nome||'').trim().toLowerCase();
+  if(!alvo)return [];
+  var vistos={}, out=[];
+  var fontes=[];
+  try{ fontes=fontes.concat(JSON.parse(localStorage.getItem('petro_receb')||'[]')); }catch(e){}
+  if(Array.isArray(LISTA_ATUAL))fontes=fontes.concat(LISTA_ATUAL);
+  fontes.forEach(function(d){
+    if(!d||!d.id)return;
+    var k=String(d.id); if(vistos[k])return;
+    if(String(d.cliente==null?'':d.cliente).trim().toLowerCase()!==alvo)return;
+    if((d.status||'Pendente')==='Atendido')return;
+    vistos[k]=1; out.push(d);
+  });
+  /* a solicitação de orçamento primeiro: é o caso que ela descreveu, e é a
+     que contém o trabalho já feito que não pode ser refeito do zero */
+  out.sort(function(a,b){
+    var sa=(a.soOrcamento==='Sim')?0:1, sb=(b.soOrcamento==='Sim')?0:1;
+    if(sa!==sb)return sa-sb;
+    return (Number(b.id)||0)-(Number(a.id)||0);
+  });
+  return out;
+}
+function _checarRepetida(){
+  var box=document.getElementById('avisoRepetida'); if(!box)return;
+  var el=document.getElementById('cliente');
+  /* ficha aberta para EDIÇÃO não é entrada nova — aí ela se acharia a si mesma */
+  if(editId){ box.classList.add('hide'); box.innerHTML=''; return; }
+  var lista=_fichasAbertasDoCliente(el?el.value:'');
+  if(!lista.length){ box.classList.add('hide'); box.innerHTML=''; return; }
+  var linhas=lista.slice(0,4).map(function(d){
+    var etapa={admissao:'Admissão',comercial:'Comercial',orcamento:'Orçamento'}[d.etapa||'comercial']||'Comercial';
+    var selo=(d.soOrcamento==='Sim')
+      ? '<b style="background:#FFCC00;color:#000;padding:1px 6px;border-radius:4px">SÓ ORÇAMENTO</b> '
+      : '';
+    var qnd=(typeof _registradoEm==='function'&&_registradoEm(d))?_registradoEm(d):(typeof fmtData==='function'?fmtData(d.data):'');
+    var pcs=((d.pecas||[]).length||0);
+    return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;'+
+      'padding:6px 0;border-top:1px solid rgba(0,0,0,.08)">'+
+      '<span style="flex:1;min-width:140px">'+selo+'em <b>'+etapa+'</b>'+
+        (d.nf?(' · NF '+_esc(String(d.nf))):'')+
+        (pcs?(' · '+pcs+' item'+(pcs>1?'ns':'')):'')+
+        (qnd?('<br><span class="mini">'+_esc(String(qnd))+'</span>'):'')+
+      '</span>'+
+      '<button type="button" class="ic" style="font-weight:700" '+
+        'onclick="carregarParaEditar(\''+d.id+'\')">Abrir esta</button>'+
+    '</div>';
+  }).join('');
+  var sobra=(lista.length>4)?('<div class="mini" style="margin-top:4px">e mais '+(lista.length-4)+'…</div>'):'';
+  box.innerHTML='<div class="alert" style="margin:0;background:#FFF8DC;border-left:4px solid #FFCC00">'+
+    '<b>Este cliente já tem '+(lista.length===1?'uma entrada aberta':(lista.length+' entradas abertas'))+'.</b><br>'+
+    '<span class="mini">Se for o mesmo trabalho, abra a que já existe em vez de lançar outra — '+
+    'senão as informações ficam divididas em duas fichas. Se for pedido diferente, pode seguir normalmente.</span>'+
+    linhas+sobra+'</div>';
+  box.classList.remove('hide');
+}
 function _preencheCliente(){
   const el=document.getElementById('cliente'); if(!el)return;
   const c=_clientesMap[String(el.value||'').trim().toLowerCase()]; if(!c)return;
@@ -5231,6 +5423,44 @@ function renderFromArray(arr,origem,acoes){
   filtrarLista();
   atualizarClientes();
 }
+/* ═══ VOLTAR ONDE ELA ESTAVA — 04/12/2026 ════════════════════════
+   Pedido da Mari: *"ao salvar, fechar ou enviar voltar para mesma posição que
+   está o cliente que está sendo feito."*
+
+   A lista é remontada inteira (innerHTML) a cada volta, então a página
+   reaparece no topo. Com dezenas de fichas, quem trabalha na décima procura a
+   décima de novo a cada ficha que abre.
+
+   NÃO guardo a altura da rolagem: a lista muda de tamanho entre a ida e a
+   volta (chega ficha de outro aparelho, o filtro muda, a própria ficha vira
+   "Concluído" e sai do filtro de pendentes) e a mesma altura cairia em outra
+   linha — pior que voltar ao topo, porque parece certo. Guardo o ID e procuro
+   a linha; se ela não estiver mais na tela, não rolo nada.
+
+   A janela de tempo existe porque a lista é redesenhada de novo quando a
+   planilha responde, alguns segundos depois: sem ela, a nuvem desfazia a
+   rolagem. E qualquer gesto da pessoa (roda do mouse, dedo, teclado) cancela
+   na hora — depois que ela assumiu a rolagem, a tela não pula mais. */
+var _VOLTAR_ID=null, _VOLTAR_ATE=0;
+function _marcarVolta(id){
+  if(!id){ _VOLTAR_ID=null; return; }
+  _VOLTAR_ID=String(id); _VOLTAR_ATE=Date.now()+15000;
+}
+function _cancelarVolta(){ _VOLTAR_ID=null; }
+['wheel','touchmove','keydown'].forEach(function(ev){
+  try{ window.addEventListener(ev,_cancelarVolta,{passive:true}); }catch(e){ window.addEventListener(ev,_cancelarVolta); }
+});
+function _irParaFichaNaLista(){
+  if(!_VOLTAR_ID || Date.now()>_VOLTAR_ATE)return;
+  var lista=document.getElementById('view-lista');
+  if(!lista || lista.classList.contains('hide'))return;   // só vale com a lista à vista
+  var el=document.querySelector('.saved-item[data-id="'+_VOLTAR_ID+'"]');
+  if(!el)return;                                          // sumiu do filtro: não rola
+  try{ el.scrollIntoView({behavior:'smooth',block:'center'}); }catch(e){ try{ el.scrollIntoView(); }catch(e2){} }
+  document.querySelectorAll('.saved-item.voltou').forEach(function(x){ x.classList.remove('voltou'); });
+  el.classList.add('voltou');
+  setTimeout(function(){ try{ el.classList.remove('voltou'); }catch(e){} },2600);
+}
 let STATUS_FILTRO='todos', AREA_FILTRO='todas';
 function setStatusFiltro(s){STATUS_FILTRO=s;
   document.querySelectorAll('#statusFiltro .chip').forEach(c=>c.classList.toggle('on',c.dataset.s===s));
@@ -5270,7 +5500,7 @@ function filtrarLista(){
     const _np=_plist.length;
     const _tq=_plist.reduce((s,p)=>s+(parseInt(p&&p.qtde,10)||0),0);
     const _pcs=_np+' item(ns)'+(_tq?(' · '+_tq+' pç'):'');
-    return `<div class="saved-item">
+    return `<div class="saved-item" data-id="${d.id}">
       <div style="flex:1;min-width:0"><b>${d.cliente||'—'}</b> ${d.nf?('· NF '+d.nf):''} ${selo} ${badge}<br>
       <!-- quem fez e a que horas (28/10/2026): na lista, logo abaixo do cliente,
            que é onde a Suzana bate o olho para saber quando a admissão foi feita -->
@@ -5286,6 +5516,9 @@ function filtrarLista(){
         <button class="ic icdel" title="Excluir" onclick="excluirRec('${d.id}')">🗑</button>
       </div></div>`;
   }).join('');
+  /* depois que a lista existe na tela — inclusive no redesenho que a planilha
+     provoca segundos depois (04/12/2026) */
+  setTimeout(_irParaFichaNaLista,0);
 }
 function renderDash(arr){
   const box=document.getElementById('dashBox');if(!box)return;
@@ -5318,18 +5551,63 @@ function renderDash(arr){
     <div class="bar"><span class="bl">${t}</span><span class="btrack"><span class="bfill" style="width:${Math.round(n/maxT*100)}%"></span></span><span class="bn">${n}</span></div>`).join('');
   box.innerHTML=kpis+'<div class="grp" style="margin-top:8px">Por tipo de serviço</div>'+bars;
 }
+/* ═══ A CONFIRMAÇÃO DIZ DE QUEM É A FICHA — 04/12/2026 ════════════════
+   Pedido da Mari: *"ao marcar como atendido vir uma mensagem que estamos
+   marcando o cliente 'tal'."*
+
+   As três confirmações da lista (atender, reabrir, excluir) diziam "este
+   recebimento" — palavra que não distingue uma linha da outra. Numa lista
+   longa, clicar uma linha acima e confirmar é invisível: a pessoa lê
+   exatamente o que esperava ler.
+
+   O rótulo traz cliente, nota e peça porque é o que ela reconhece na tela;
+   sem cliente (ficha incompleta) diz isso em vez de mostrar aspas vazias. */
+function _rotuloFicha(id){
+  var d=(typeof LISTA_ATUAL!=='undefined'&&LISTA_ATUAL||[]).find(function(a){return String(a.id)===String(id);});
+  if(!d){
+    try{ d=JSON.parse(localStorage.getItem('petro_receb')||'[]').find(function(a){return String(a.id)===String(id);}); }catch(e){}
+  }
+  if(!d)return '';
+  var cli=String(d.cliente||'').trim();
+  var p=[];
+  if(cli)p.push(cli); else p.push('(ficha sem cliente preenchido)');
+  var nf=String(d.nf||'').trim();
+  if(nf)p.push('NF '+nf);
+  var pcs=(d.pecas||[]).length;
+  if(pcs)p.push(pcs===1?'1 peça':(pcs+' peças'));
+  /* o registro guarda soOrcamento:'Sim' (ver coletar); tipoFicha vive só no
+     formulário aberto e não tem coluna na planilha. */
+  if(d.soOrcamento==='Sim')p.push('só orçamento');
+  return p.join(' · ');
+}
 function _statusLocal(id){if(!id)return null;const arr=JSON.parse(localStorage.getItem('petro_receb')||'[]');const d=arr.find(a=>String(a.id)===String(id));return d?d.status:null;}
 function reenviar(id){
   let d=LISTA_ATUAL.find(a=>String(a.id)===String(id))||JSON.parse(localStorage.getItem('petro_receb')||'[]').find(a=>String(a.id)===String(id));
   if(!d)return; d=Object.assign({},d); d.fotos=d.fotos||[]; d.criado=d.criado||d.data||''; gerarRelatorio(d);
 }
+/* ═══ CANCELAR TEM DE CANCELAR DE VER — 06/12/2026 ═══════════════
+   ito achado e MEDIDO ao mexer nesta confirmação: esta função é
+   embrulhada duas vezes pelo bloco do Firebase — uma grava a lápide
+   (`_tumbas`), outra apaga as fotos do Storage — e as duas agiam ANTES de
+   chamar o original, que é quem pergunta.
+
+   O resultado: clicar na lixeira por engano e responder CANCELAR deixava a ficha
+   na tela (o confirm barrou o original) e a lápide gravada. Na sincronização
+   seguinte a `_mesclar` apaga tudo que tem lápide com ts mais novo que o
+   updatedAt — a ficha sumia de TODOS os aparelhos, horas depois, sem ninguém
+   ter confirmado nada. As fotos iam junto, pelo outro embrulho.
+
+   Agora o original DIZ se excluiu (true/false) e os dois embrulhos só agem
+   quando a resposta é sim. Quem cancela não deixa rastro nenhum. */
 function excluirRec(id){
-  if(!confirm('Excluir este recebimento? Apaga do aparelho e da planilha.'))return;
+  var _r=_rotuloFicha(id);
+  if(!confirm('EXCLUIR:\n\n'+(_r||'este recebimento')+'\n\nApaga do aparelho e da planilha. Não dá para desfazer.'))return false;
   let arr=JSON.parse(localStorage.getItem('petro_receb')||'[]').filter(a=>String(a.id)!==String(id));
   _guardaReceb(arr);   // 02/10/2026 — era setItem cru: aparelho cheio travava a exclusão no meio
   LISTA_ATUAL=LISTA_ATUAL.filter(a=>String(a.id)!==String(id));
   if(SHEET_URL)postSheet(SHEET_URL,{action:'excluir',id:id});
   renderFromArray(LISTA_ATUAL,document.getElementById('origemLbl').textContent,ACOES_ATUAL);toast('Excluído');
+  return true;   // 06/12/2026 — os embrulhos do Firebase dependem desta resposta
 }
 /* statusEm / etapaEm = a HORA DO CLIQUE neste aparelho.
    O envio para a planilha é 'no-cors': o app dispara e nunca fica sabendo se
@@ -5338,7 +5616,8 @@ function excluirRec(id){
    ninguém. Com o carimbo, o aparelho só entrega o comando para a planilha
    depois que ela mostrar que foi carimbada DEPOIS do clique (ver mesclagem). */
 function marcarAtendido(id){
-  if(!confirm('Marcar como ATENDIDO e finalizar este recebimento?'))return;
+  var _r=_rotuloFicha(id);
+  if(!confirm('Marcar como ATENDIDO e finalizar:\n\n'+(_r||'este recebimento')+'\n\nÉ este mesmo?'))return;
   var now=Date.now();
   let arr=JSON.parse(localStorage.getItem('petro_receb')||'[]');
   arr.forEach(a=>{if(String(a.id)===String(id)){a.status='Atendido';a.statusEm=now;a.updatedAt=now;}});
@@ -5356,10 +5635,12 @@ function marcarAtendido(id){
   LISTA_ATUAL.forEach(a=>{if(String(a.id)===String(id)){a.status='Atendido';a.statusEm=now;a.updatedAt=now;}});
   if(SHEET_URL)postSheet(SHEET_URL,{action:'status',id:id,status:'Atendido'});
   if(typeof window._fbForcarEnvio==='function')setTimeout(window._fbForcarEnvio,300);
+  _marcarVolta(id);   // 04/12/2026 — a lista inteira é remontada aqui
   renderFromArray(LISTA_ATUAL,document.getElementById('origemLbl').textContent,ACOES_ATUAL);toast('Marcado como atendido');
 }
 function reabrir(id){
-  if(!confirm('Reabrir este recebimento? Ele volta para PENDENTE (desmarca o Concluído).'))return;
+  var _r=_rotuloFicha(id);
+  if(!confirm('Reabrir:\n\n'+(_r||'este recebimento')+'\n\nEle volta para PENDENTE (desmarca o Concluído).'))return;
   var now=Date.now();
   let arr=JSON.parse(localStorage.getItem('petro_receb')||'[]');
   arr.forEach(a=>{if(String(a.id)===String(id)){a.status='Pendente';a.statusEm=now;a.atendidoEm='';a.updatedAt=now;}});
@@ -5367,6 +5648,7 @@ function reabrir(id){
   LISTA_ATUAL.forEach(a=>{if(String(a.id)===String(id)){a.status='Pendente';a.statusEm=now;a.atendidoEm='';a.updatedAt=now;}});
   if(SHEET_URL)postSheet(SHEET_URL,{action:'status',id:id,status:'Pendente'});
   if(typeof window._fbForcarEnvio==='function')setTimeout(window._fbForcarEnvio,300);
+  _marcarVolta(id);   // 04/12/2026
   renderFromArray(LISTA_ATUAL,document.getElementById('origemLbl').textContent,ACOES_ATUAL);toast('Reaberto — voltou para pendente');
 }
 /* v||'' apaga o valor quando ele é o NÚMERO ZERO — em JavaScript 0 conta como
@@ -5478,6 +5760,7 @@ function _preservarAcab(local,merged){
 function carregarParaEditar(id){
   const d=LISTA_ATUAL.find(x=>String(x.id)===String(id));
   if(!d){toast('Registro não encontrado');return;}
+  _marcarVolta(id);   // e ao fechar/salvar/enviar, a lista volta para esta ficha
   verTab('novo'); limparForm(false); editId=d.id;
   /* SÓ ORÇAMENTO — 23/10/2026. Tem de vir ANTES de preencher o resto: é esta
      resposta que decide quais cards existem na tela. Reabrir sem ela mostraria
@@ -5845,8 +6128,22 @@ function _idxPecas(){
 /* Vale para o formulário inteiro: guardado aqui porque uma peça adicionada
    DEPOIS (botão "+ Adicionar peça") também precisa nascer no estado certo. */
 var _MOSTRA_PRODUTO=false;
+/* ═══ O PRODUTO NA SOLICITAÇÃO DE ORÇAMENTO — 04/12/2026 ══════════════
+   Pedido da Mari: *"na entrada de orçamento que não está aqui, precisa
+   aparecer o campo produto."*
+
+   O campo existia, mas só nascia visível quando a admissão SUMIA da tela —
+   isto é, em ficha já enviada, na etapa comercial ou orçamento. A ficha de
+   "Só orçamento" é lançada pelo próprio comercial e nasce na etapa comercial
+   SEM estar enviada: ela nunca satisfazia a condição, e o campo ficava
+   escondido justamente para quem precisa dele desde a primeira tela.
+
+   Sem peça não há o que medir, então o código do produto é a única coisa que
+   identifica o que está sendo orçado. */
+function _mostraProduto(){ return _MOSTRA_PRODUTO || _soOrcamento(); }
 function _aplicaProduto(){
-  document.querySelectorAll('.produtoBox').forEach(function(x){ x.classList.toggle('hide',!_MOSTRA_PRODUTO); });
+  var m=_mostraProduto();
+  document.querySelectorAll('.produtoBox').forEach(function(x){ x.classList.toggle('hide',!m); });
 }
 /* ═══ "ESTE RECEBIMENTO JÁ SAIU DA ADMISSÃO?" — corrigido em 26/08/2026 ═════
    Queixa: o orçamento pendente não abria no item 7, e os campos da admissão
@@ -5923,6 +6220,7 @@ function initSecoes(){
 /* Sai da edição e volta para a lista, com o formulário limpo. Sem isto, abrir
    outra ficha em seguida herdava pedaços da anterior — foi o "fica bugado". */
 function fecharEdicao(){
+  _marcarVolta(editId);   // 04/12/2026 — antes de zerar, que é logo abaixo
   editId=null;
   limparForm(false);
   var eb=document.getElementById('edBarra'); if(eb)eb.classList.add('hide');
@@ -5933,6 +6231,9 @@ function fecharEdicao(){
 function limparForm(ask){
   if(ask&&!confirm('Limpar o formulário?'))return;
   editId=null;fotos=[];anexos=[];embTipoSel.clear();
+  /* o aviso de entrada repetida é do cliente que estava no campo (04/12/2026) */
+  var _ar=document.getElementById('avisoRepetida');
+  if(_ar){_ar.classList.add('hide');_ar.innerHTML='';}
   var _eb=document.getElementById('edBarra'); if(_eb&&!editId)_eb.classList.add('hide');
   var _bf=document.getElementById('btFechar'); if(_bf&&!editId)_bf.classList.add('hide');
   ['resp','cliente','contato','fone','transpDesc','nf','embTipoDesc','servicoDesc','obs','nfQtdeNota','nfQtdeReceb','assNome','assDoc'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
@@ -6188,6 +6489,10 @@ document.getElementById('data').valueAsDate=new Date();
 if(OPERADOR)document.getElementById('resp').value=OPERADOR;
 document.getElementById('cliente').addEventListener('change',_preencheCliente);
 document.getElementById('cliente').addEventListener('blur',_preencheCliente);
+/* entrada repetida (04/12/2026): no change (escolheu da lista) e no blur (saiu
+   do campo digitando). Os dois, porque o datalist nem sempre dispara change. */
+document.getElementById('cliente').addEventListener('change',_checarRepetida);
+document.getElementById('cliente').addEventListener('blur',_checarRepetida);
 // menu lateral no computador (roda cedo, antes das partes pesadas)
 try{
   initSecoes();
@@ -6558,10 +6863,16 @@ try{ if(!document.querySelectorAll('#pecas .peca').length) addPeca(); }catch(e){
   if(typeof window.excluirRec==='function'){
     var _ex=window.excluirRec;
     window.excluirRec=function(id){
+      /* 06/12/2026 — a lápide era gravada AQUI, antes de perguntar. Quem
+         cancelava perdia a ficha assim mesmo, na sincronização seguinte.
+         Agora pergunta primeiro: só há lápide se houve exclusão. */
+      var okEx=_ex(id);
+      if(!okEx)return false;
       var t=_getTumbas(); t.push({id:id, ts:Date.now()});
       var lim=Date.now()-90*864e5; t=t.filter(function(x){return x.ts>=lim;}); // 90 dias
       _setTumbas(t);
-      _ex(id); if(!_fbAplicando)_fbAgendar();
+      if(!_fbAplicando)_fbAgendar();
+      return true;
     };
   }
   window.addEventListener('load', function(){ setTimeout(_fbEnviar, 3000); });
@@ -6861,13 +7172,18 @@ try{ if(!document.querySelectorAll('#pecas .peca').length) addPeca(); }catch(e){
   if(typeof window.excluirRec==='function'){
     var _ex=window.excluirRec;
     window.excluirRec=function(id){
-      _ex(id);
+      /* 06/12/2026 — as fotos eram apagadas mesmo quando a pessoa cancelava:
+         o `_ex(id)` recusava a exclusão e o Storage era limpo logo abaixo.
+         Agora a resposta do original manda aqui também. */
+      var okEx=_ex(id);
+      if(!okEx)return false;
       try{
         if(_stOn()) _pasta(id).listAll().then(function(res){
           (res.items||[]).forEach(function(it){ it.delete().catch(function(){}); });
         }).catch(function(){});
         if(_fbOn()) _colAntiga().doc(String(id)).delete().catch(function(){});
       }catch(e){}
+      return true;
     };
   }
 })();
