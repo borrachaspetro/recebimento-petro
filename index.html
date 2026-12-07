@@ -277,9 +277,28 @@
     <h2><span class="n">2</span> Dados do cliente</h2>
     <div class="body">
       <label>Cliente <span class="req">*</span></label>
-      <input type="text" id="cliente" placeholder="Nome do cliente" list="clientesLista">
+      <!-- ESCOLHER, NAO DIGITAR - 07/12/2026.
+           Pedido da Suzana: "faca uma lista dos clientes, para sempre
+           selecionar e nao ficar digitando diferente". O campo e so-leitura:
+           quem preenche aperta Escolher. Cliente novo tem caminho proprio,
+           porque lista fechada sem saida trava o trabalho. -->
+      <div style="display:flex;gap:6px;align-items:stretch">
+        <input type="text" id="cliente" placeholder="aperte em Escolher" readonly
+               style="flex:1;background:#fafafa" onclick="abrirEscolherCliente()">
+        <button type="button" class="ic" onclick="abrirEscolherCliente()"
+                style="font-weight:700;white-space:nowrap">Escolher</button>
+      </div>
+      <div class="mini" id="clienteNota" style="margin-top:4px;color:#777"></div>
       <!-- entrada repetida (04/12/2026): preenchido pelo _checarRepetida() -->
       <div id="avisoRepetida" class="hide" style="margin-top:8px"></div>
+      <label style="margin-top:10px">Identificação deste trabalho</label>
+      <!-- O RECADO SAI DE DENTRO DO NOME - 07/12/2026.
+           Medido na planilha: 13 fichas tinham recado colado no cliente
+           ("Inplac parte 2", "Calvaltec conserto", "Coqueiros 05/08"), e cada
+           um virava um cliente novo na lista. Agora tem lugar proprio, e ele
+           aparece ao lado do cliente na lista e no PDF. -->
+      <input type="text" id="refCliente" maxlength="40"
+             placeholder="opcional - ex.: parte 2, conserto de ponteiras">
       <datalist id="clientesLista"></datalist>
       <datalist id="produtosLista"></datalist>
       <div class="row">
@@ -554,6 +573,18 @@
           <div class="chip" data-a="comercial" onclick="setAreaFiltro('comercial')">Comercial</div>
           <div class="chip" data-a="orcamento" onclick="setAreaFiltro('orcamento')">Orçamento</div>
         </div>
+        <!-- RESULTADO DO ORÇAMENTO - 07/12/2026. Terceira fileira, mesma
+             forma das duas de cima. E ela que responde a pergunta que o campo
+             de busca nao responde: a busca procura por cliente e nota fiscal,
+             entao motivo escrito a mao nas Observacoes nunca vira contagem. -->
+        <div class="sfiltro" id="resFiltro" style="margin-top:6px">
+          <div class="chip on" data-r="todos" onclick="setResFiltro('todos')">Todo resultado</div>
+          <div class="chip" data-r="Aprovado" onclick="setResFiltro('Aprovado')">Aprovados</div>
+          <div class="chip" data-r="Recusado preço" onclick="setResFiltro('Recusado preço')">Preço</div>
+          <div class="chip" data-r="Recusado prazo" onclick="setResFiltro('Recusado prazo')">Prazo</div>
+          <div class="chip" data-r="Sem resposta" onclick="setResFiltro('Sem resposta')">Sem resposta</div>
+          <div class="chip" data-r="faltando" onclick="setResFiltro('faltando')">Falta informar</div>
+        </div>
         <div style="display:flex;gap:8px;margin-bottom:10px">
           <input type="text" id="buscaCliente" placeholder="🔎 Buscar por cliente ou NF…" oninput="filtrarLista()" style="margin-bottom:0">
           <button class="btn btn-sec" style="padding:11px 13px" onclick="renderSaved()" title="Atualizar da planilha">🔄</button>
@@ -583,6 +614,19 @@
   </div>
 </div>
 
+<div class="modalbg" id="escModal">
+  <div class="modal" style="max-width:520px">
+    <h3 style="margin:0 0 8px">Escolher o cliente</h3>
+    <input type="text" id="escBusca" placeholder="digite qualquer parte do nome ou o código"
+           oninput="_escDesenhar()" autocomplete="off">
+    <div class="mini" id="escConta" style="margin:6px 0 2px;color:#777"></div>
+    <div id="escLista" style="max-height:46vh;overflow:auto;border-top:1px solid rgba(0,0,0,.08)"></div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button type="button" class="ic" onclick="escNovoCliente()" style="font-weight:700">+ Cliente novo</button>
+      <button type="button" class="ic" onclick="fecharEscolherCliente()" style="margin-left:auto">Cancelar</button>
+    </div>
+  </div>
+</div>
 <div class="modalbg" id="cfgModal">
   <div class="modal">
     <button class="x" onclick="fecharConfig()">×</button>
@@ -654,6 +698,21 @@
      por semana, não de 90 em 90 segundos.
      É só leitura: mexer numa ficha arquivada é raro e fazer isso pela metade
      seria pior do que não fazer. -->
+<!-- RESULTADO DO ORÇAMENTO - 07/12/2026 -->
+<div class="modalbg" id="resModal">
+  <div class="modal" style="max-width:min(520px,96vw);width:100%">
+    <button class="x" onclick="fecharResultado()">&times;</button>
+    <h3>Resultado do orçamento</h3>
+    <p class="hint" id="resFicha" style="margin-top:2px"></p>
+    <div id="resOpcoes" style="display:flex;flex-direction:column;gap:8px;margin:12px 0"></div>
+    <div class="hint" id="resRodape" style="margin-top:0"></div>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn btn-sec" id="resPular" onclick="resultadoSemInformar()" style="padding:10px 14px">Concluir sem informar</button>
+      <button class="btn btn-sec" onclick="fecharResultado()" style="padding:10px 14px">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modalbg" id="histModal">
   <div class="modal" style="max-width:min(760px,96vw);width:100%">
     <button class="x" onclick="fecharHistorico()">×</button>
@@ -744,8 +803,8 @@ const pecasState={}; // id -> {cb:'', visual:{}}
    estiver diferente do dos outros, aquele aparelho está atrasado.
    ATENÇÃO: "R 02-1" é a revisão do FORMULÁRIO (documento do SGQ) e não muda
    junto — são coisas diferentes. */
-const APP_VERSAO='v83';
-const APP_DATA='06/12/2026';
+const APP_VERSAO='v85';
+const APP_DATA='07/12/2026';
 const SHEET_URL_PADRAO='https://script.google.com/macros/s/AKfycby1_Z5dh1Ug3lZe-ZPft0jGvdNpUB7celSCpWeY25q7Vb9YctDB81gKXrnYJRn1fWHlAw/exec';
 const CHAVE='petro-r02-9f4c1a';
 let SHEET_URL=localStorage.getItem('petro_sheetUrl')||SHEET_URL_PADRAO;
@@ -3286,7 +3345,12 @@ function _regAnterior(id){
   try{ return (JSON.parse(localStorage.getItem('petro_receb')||'[]').find(a=>String(a.id)===String(id)))
             ||((LISTA_ATUAL||[]).find(a=>String(a.id)===String(id)))||{}; }catch(e){ return {}; }
 }
-const _ROTULOS={resp:'Responsável',data:'Data',cliente:'Cliente',contato:'Contato',fone:'Fone',
+/* A IDENTIFICACAO ANDA JUNTO COM O CLIENTE - 07/12/2026.
+   Um ajudante so, usado na lista, na ficha, no PDF, no titulo do e-mail e
+   na busca: se cada lugar montasse o seu, um deles ficaria para tras na
+   proxima mudanca. */
+function _refDe(d){ return String((d&&d.refCliente)||'').trim(); }
+const _ROTULOS={resp:'Responsável',data:'Data',cliente:'Cliente',refCliente:'Identificação',contato:'Contato',fone:'Fone',
   transp:'Transporte',nf:'NF',nfdiv:'Divergências NF',embTipo:'Embalagem',embCond:'Condições emb.',
   embConserto:'Orçar conserto',embNovaCaixa:'Orçar nova caixa',
   embConsertoObs:'O que consertar na embalagem',
@@ -3329,8 +3393,14 @@ function coletar(pecas){
     action:editId?'editar':'novo', status:(_statusLocal(editId)||'Pendente'),
     pdfEnviado:prev.pdfEnviado||false, pdfEnviadoEm:prev.pdfEnviadoEm||0,
     orcPronto:prev.orcPronto||false, orcProntoEm:prev.orcProntoEm||0,
+    /* RESULTADO DO ORÇAMENTO — 07/12/2026. Vai no payload mesmo não tendo
+       campo no formulário, e é por isso que ele precisa estar aqui: a ação
+       'editar' do Apps Script APAGA as linhas da ficha e grava de novo a
+       partir do que o app mandou. Sem esta linha, abrir e salvar uma ficha
+       limparia o resultado na planilha, calado. */
+    resultadoOrc:prev.resultadoOrc||'', resultadoOrcEm:prev.resultadoOrcEm||0,
     etapa:prev.etapa||'comercial', jaEnviado:prev.jaEnviado||false,
-    resp:val('resp'),data:val('data'),cliente:val('cliente'),contato:val('contato'),fone:val('fone'),
+    resp:val('resp'),data:val('data'),cliente:val('cliente'),refCliente:val('refCliente'),contato:val('contato'),fone:val('fone'),
     transp:sel.transp+(sel.transp==='Transportadora'||sel.transp==='Outros'?(' — '+val('transpDesc')):''),
     /* QTDE DA NOTA x RECEBIDA — 25/08/2026
        Os dois campos são OBRIGATÓRIOS quando há divergência, mas não têm coluna
@@ -3429,6 +3499,7 @@ function gerarRelatorio(d){
     yy=118;
     sec('DADOS DO CLIENTE');
     kv('Responsável',d.resp);kv('Data',fmtData(d.data));kv('Cliente',d.cliente);
+    if(_refDe(d))kv('Identificação',_refDe(d));
     kv('Contato',d.contato);kv('Fone',d.fone);
     yy+=4; sec('RECEBIMENTO');
     kv('Transporte',d.transp);kv('Nº NF',d.nf);kv('Divergências NF',d.nfdiv||'Não');
@@ -3562,9 +3633,9 @@ function _tituloFicha(d){
      "NF sem-NF" no assunto do e-mail e no nome do PDF faria o Fábio procurar
      uma nota que não existe. */
   if(d&&d.soOrcamento==='Sim')
-    return (d.cliente||'Cliente')+' - '+(fmtData(d.data)||'')+' - SÓ ORÇAMENTO';
+    return (d.cliente||'Cliente')+(_refDe(d)?(' ('+_refDe(d)+')'):'')+' - '+(fmtData(d.data)||'')+' - SÓ ORÇAMENTO';
   var nf=(d.nf&&(''+d.nf).trim())||'sem-NF';
-  return (d.cliente||'Cliente')+' - '+(fmtData(d.data)||'')+' - NF '+nf;
+  return (d.cliente||'Cliente')+(_refDe(d)?(' ('+_refDe(d)+')'):'')+' - '+(fmtData(d.data)||'')+' - NF '+nf;
 }
 function _pdfFileName(d,semFotos){
   return _tituloFicha(d).replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').trim()
@@ -3621,6 +3692,7 @@ function gerarPDFdoc(d,semFotos){
        digitada no item 1; "Admissão feita em" é o carimbo de quando a ficha foi
        preenchida no app. São coisas diferentes e por isso aparecem as duas. */
     var dadosCli=[['Cliente',d.cliente],['Data',fmtData(d.data)],['Responsável',d.resp]];
+    if(_refDe(d))dadosCli.splice(1,0,['Identificação',_refDe(d)]);
     var _em=_registradoEm(d);
     if(_em)dadosCli.push([(d.soOrcamento==='Sim'?'Solicitação feita em':'Admissão feita em'),_em]);
     dadosCli.push(['Contato',d.contato],['Fone',d.fone]);
@@ -3966,7 +4038,7 @@ function orcamentoPronto(id){
   toast('Orçamento pronto — devolvido ao comercial ✓');
 }
 function _resumoOrc(d){
-  var t='Cliente: '+(d.cliente||'')+' · NF '+(d.nf||'—')+'\n';
+  var t='Cliente: '+(d.cliente||'')+(_refDe(d)?(' ('+_refDe(d)+')'):'')+' · NF '+(d.nf||'—')+'\n';
   (d.pecas||[]).forEach(function(p,i){
     // identifica pelo TIPO (o Produto saiu do formulário em 25/08/2026);
     // registros antigos ainda caem no produto, que é o que eles têm
@@ -4095,7 +4167,7 @@ function montarTexto(d){
   var _so=(d.soOrcamento==='Sim');
   let t=_so?'*SOLICITAÇÃO DE ORÇAMENTO — Borrachas Petro (R 02-1)*\n⚠️ A peça NÃO foi recebida. Orçamento pelas informações do cliente.\n'
           :'*RECEBIMENTO DE SERVIÇO — Borrachas Petro (R 02-1)*\n';
-  t+='Cliente: '+d.cliente+'\n';
+  t+='Cliente: '+d.cliente+(_refDe(d)?(' ('+_refDe(d)+')'):'')+'\n';
   if(d.nf)t+='NF: '+d.nf+'\n';
   /* "Sem informação" já diz tudo: repetir "NÃO confirmado" só faria o aviso
      perder força justamente onde ele importa — no serviço que alguém definiu
@@ -4593,6 +4665,127 @@ function salvarLocal(d){
 let LISTA_ATUAL=[], ACOES_ATUAL=true;
 // ---- clientes salvos (autocomplete) ----
 let _clientesMap={};
+/* A LISTA DE CLIENTES DA PETRO - 07/12/2026
+   De onde veio: a coluna Cliente das 919 fichas da planilha, agrupada por duas
+   regras - mesmo codigo do Naphta, ou mesmo nome depois de tirar codigo,
+   acento e caixa. 338 grafias viraram 281 clientes.
+   Nenhum nome foi inventado: para cada cliente ficou uma grafia que JA existia
+   nos dados, com o codigo do Naphta quando alguma das grafias trazia.
+   POR QUE AQUI DENTRO e nao por importacao: no codigo, todo aparelho recebe a
+   lista junto com a atualizacao e ela funciona offline. Importar e sincronizar
+   seria um caminho novo que pode falhar, e aparelho sem Firebase - comum na
+   Petro - nunca receberia a lista. Trocar a lista e publicar uma versao.
+   QUANDO A LISTA OFICIAL DO NAPHTA CHEGAR: substituir este bloco inteiro. */
+var CLIENTES_PETRO=["A BUHLER S/A CURTUME 951","A2 7494","A3 usinagem","Ac máquinas","ACG","Adhara","Adriano","Adriano abeche","Ag máquinas","AGROAVICOLA FILIPPSEN 8709","Agroplastic","Albany 7851","Aliança 235","Allparts","Alpack 8342","Amapa","Angelmaq","Antônio","ANTONIO JOAO INACIO 8632","Archicentro 8639","ARTEX 5415","Artpel","Astro 4788","Automação","Bark","Bastos 4890","Becker 4033","Belle","Bem mak","Bert","Bertex 2181","Bitencourt de Guaíba - M D F DO CARMO","Borthoth 7818","Box","Box palmilhas","Boxflex","Br leather","Brasilata","Bsr","Burille","BURILLE PARTS 8987","C tiras","Caimi","Calasa","Calçados bibi","Calvaltec","Camaleoa","Cargill","CARLOS ANTONIO DA ROSA 8489","Cartonagem nergel 4844","Cmv 3795","Cofelma 5474","Cofrag","Colorgraf 685","Colorgraf nordeste","CONFECCOES LUTHEUS LTDA 7908","Confecções lutheuz","Conservas","Construrohr","CONSTRUSINOS 5137","Coq","Coqueiros","COSTAMAQ IND DE MAQUINAS E USINAGEM LTDA 9057","CTL 8139","CURTUME BANNACH","CURTUME CENTRO OESTE 2928","Curtume nimo 1049","D'AGOSTINI 4974","Dakota nordeste","Dallbox","Dera","DETALHES EDITORA","Diplast","DISPLAY 850","Dublê nova","Edenilson","Edu máquinas 4547","Eixo print 7434","Eletrovalli","Elipal","Erplasti 1111","Evoutec","Exclusive","Extramold jomo","Ferramentas gerais","Ferrmatec","Fibraplac","FL MOSSMANN 2429","Folha seca","Follmann","FORJA EQUIPAMENTOS 8641","Fort","Fortes","Fortes AUTOMAÇÃO","Fox","Fox bombas 5285","Freire plast 4875","Frequência","G FORM 8939","Gallus","Gentil plásticos","Geração","Germany 1459","Gilmaq","Giovane Schimidt","Gledson","Global hath","Globalfit","Globo","Goldbrasil","Gráfica esfera","Grain machine 7784","Granja pinheiros","Grunflex 2799","Gsp 4837","Hiper festa","HM maquinas 8479","HR moveis 8971","Idelthech","Imepar 8580","Impresso prático 5188","Inplac","INSTITUTO LEONARDO MURIALDO 8800","IRENE GODOIS DA SILVA E CIA LTDA 4564","Itauna","Its","JAGUAR COMPONENTES INDUSTRIAIS 4666","Janaina","Japa","JBM 1127","Jn","JN METALURGICA 8022","Jovempel","Julio cesar","Kepler weber","Killing","Klivenbor 7333","Kraft","Kunertec","Lamiclas","Lavanderia Cristalina 9031","LF","LF USINAGEM 8602","Lopes","M D F DO CARMO 7553","M3","M3 PAPEIS 7676","Ma máquinas","Macplast","Madec 7279","Magn","Magnetrix","Magril","Majada 8350","Maquiluz","Máquinas Belle","Máquinas kehl","Máquinas mkb","Máquinas morbach 2743","Máquinas serotom","MARCELO BERTE","Maria S mello","Marimaq 8272","Master","MATS BENEFICIAMENTO DE COUROS LTDA 1139","Mattos","Max Metalurgica","Maxirafia","MAZA INDUSTRIA METALURGICA 5401","MB embalagens","MB máquinas","MD móveis","Mega goglio 682","Mega papeis","Metal prime","METALFRESA 5335","METALLO 8404","Metalúrgica bressanelli 8470","Metalúrgica catto","Metalúrgica imex","METALURGICA RIAJ 7565","Metalúrgica Tiago","METIQ 2438","Mh maquinas","Mlp","MOISES ALVES","Moschetti 1181","Murialdo","NADIA ADRIANE HANEL 7752","Nepal","Next Brasil","Nexum","Non woven","Normelio","Oceano","OUROPEÇAS 7339","Partner","PC lopes","PC máquinas 1740","Perfezione","Perto","Plantech","Plasma","PLASTIFICADORA FERREIRA 5549","Pollibox 7366","Premaor","Premium 8355","PRIMAVERA FERRAMENTAS 8521","Prismafer - MOISES ALVES 542","Prometeon","PWR 5091","Quimicouros","Rb","Rbs","Reflexus","Repinho","Reweflon 7822","RGM MAQUINAS 7485","Riaj","Riosul","Riu dalcin","Ro-na","Rodrigo SCHUASTE","Rohden 8524","Roletek 5615","Santos embalagens","Scheffler 7658","SCHEMMER & WACHTER 5295","Sergio André musa","Sergio knosrt","Serrana 8236","Shelly","Space","Spacemak","Strenuun","Strenuus","Suinocultores","Sul caixas","Sulforte 2500","Sulprint 1349","Taura 3162","TAURA MAQUINAS 6162","Tecmaquinas","TECMOLD 4998","TECSINOS 5537","Tecsistel 8742","TIAGO FERNANDES LOPES 9045","Tn","Tornesul 2818","Torquedo 9052","Torrense","Total placas","UNIGRAF 3178","Universal","Usinter","UTILQUIMICA","Vaccaro","Vagner","VALMET 8647","Vanderlei","Via Collor","Vinícius","Vinícius schuch","Vinifer","Viratec","WOLKAN 8558","Wutec","X bor","ZIMMERMAQ 8132"];
+var _escNovo=false;
+function _clienteCampo(){ return document.getElementById('cliente'); }
+function abrirEscolherCliente(){
+  var m=document.getElementById('escModal'); if(!m)return;
+  var b=document.getElementById('escBusca'); if(b)b.value='';
+  _escDesenhar();
+  m.classList.add('show'); m.style.display='flex';
+  if(b)setTimeout(function(){ try{b.focus();}catch(e){} },80);
+}
+function fecharEscolherCliente(){
+  var m=document.getElementById('escModal'); if(!m)return;
+  m.classList.remove('show'); m.style.display='';
+}
+/* A BUSCA ACHA POR QUALQUER PARTE DO NOME - 07/12/2026.
+   O datalist antigo so achava pelo COMECO: quem digitava "bombas" nao
+   encontrava "Fox bombas 5285", e quem digitava "7822" nao encontrava
+   "Reweflon 7822". Mesma pedra que o PCP tropecou em 13/10/2026. */
+function _escFiltrar(termo){
+  var t=(typeof _normNome==='function')?_normNome(termo):String(termo||'').toLowerCase();
+  var crus=String(termo||'').trim();
+  var todos=_clientesParaEscolher();
+  if(!t && !crus)return todos;
+  return todos.filter(function(n){
+    var nn=(typeof _normNome==='function')?_normNome(n):n.toLowerCase();
+    return (t && nn.indexOf(t)>=0) || (crus && n.indexOf(crus)>=0);
+  });
+}
+/* A lista oferecida = a oficial + os clientes que ja estao nas fichas deste
+   aparelho e nao entraram nela (cliente cadastrado como novo depois da
+   publicacao). Sem isto, quem foi cadastrado ontem desapareceria da lista. */
+function _clientesParaEscolher(){
+  var vistos={}, out=[];
+  CLIENTES_PETRO.forEach(function(n){ var k=(typeof _normNome==='function')?_normNome(n):n.toLowerCase();
+    if(!vistos[k]){ vistos[k]=1; out.push(n); } });
+  try{
+    Object.keys(_clientesMap||{}).forEach(function(kk){
+      var n=_clientesMap[kk]&&_clientesMap[kk].nome; if(!n)return;
+      var k=(typeof _normNome==='function')?_normNome(n):String(n).toLowerCase();
+      if(!k||vistos[k])return;
+      vistos[k]=1; out.push(String(n));
+    });
+  }catch(e){ console.warn('[Petro] nao consegui juntar os clientes das fichas:',e); }
+  return out;
+}
+function _escDesenhar(){
+  var cx=document.getElementById('escLista'), ct=document.getElementById('escConta');
+  if(!cx)return;
+  var termo=(document.getElementById('escBusca')||{}).value||'';
+  var achados=_escFiltrar(termo);
+  var TETO=60;
+  var mostra=achados.slice(0,TETO);
+  cx.innerHTML=mostra.map(function(n){
+    return '<button type="button" class="ic" style="display:block;width:100%;text-align:left;'+
+      'border:0;border-bottom:1px solid rgba(0,0,0,.06);padding:10px 6px;background:#fff" '+
+      'onclick="escolherCliente('+JSON.stringify(n).replace(/"/g,'&quot;')+')">'+_esc(n)+'</button>';
+  }).join('')||'<div class="mini" style="padding:12px 4px;color:#777">Nenhum cliente com esse nome. '+
+      'Se for cliente novo, use o botão <b>+ Cliente novo</b>.</div>';
+  if(ct){
+    ct.textContent=achados.length
+      ? (achados.length+' cliente'+(achados.length>1?'s':'')+
+         (achados.length>TETO?(' — mostrando os '+TETO+' primeiros, digite mais para afinar'):''))
+      : '';
+  }
+}
+function escolherCliente(nome){
+  var el=_clienteCampo(); if(!el)return;
+  el.readOnly=true; el.value=String(nome||'');
+  _escNovo=false;
+  fecharEscolherCliente();
+  _clienteNota('');
+  if(typeof _preencheCliente==='function')_preencheCliente();
+  if(typeof _checarRepetida==='function')_checarRepetida();
+}
+/* CLIENTE NOVO TEM CAMINHO - 07/12/2026.
+   Lista fechada sem saida trava o trabalho: cliente novo chega a qualquer
+   hora e a peca nao espera. Mesma licao do NA das perguntas obrigatorias.
+   Ao digitar, o app confere se o nome PARECE um cliente que ja existe e
+   oferece o existente - e assim que se evita criar a 4a grafia de Bressanelli. */
+function escNovoCliente(){
+  var el=_clienteCampo(); if(!el)return;
+  fecharEscolherCliente();
+  el.readOnly=false; el.value='';
+  _clienteNota('Cliente novo: digite o nome completo. Se ele já existir, eu aviso.');
+  try{ el.focus(); }catch(e){}
+  _escNovo=true;
+}
+function _clienteNota(txt){
+  var n=document.getElementById('clienteNota'); if(!n)return;
+  n.innerHTML=txt||'';
+}
+/* Digitou um nome novo que parece um que ja existe? Oferece o que existe. */
+function _conferirClienteNovo(){
+  var el=_clienteCampo(); if(!el||el.readOnly)return;
+  var v=String(el.value||'').trim();
+  if(!v){ _clienteNota('Cliente novo: digite o nome completo. Se ele já existir, eu aviso.'); return; }
+  var iguais=_clientesParaEscolher().filter(function(n){
+    return (typeof _mesmoCliente==='function') ? _mesmoCliente(n,v) : false;
+  });
+  if(iguais.length){
+    _clienteNota('Este cliente já está na lista: '+
+      iguais.slice(0,3).map(function(n){
+        return '<button type="button" class="ic" style="font-weight:700;margin:2px 4px 0 0" '+
+          'onclick="escolherCliente('+JSON.stringify(n).replace(/"/g,'&quot;')+')">usar '+_esc(n)+'</button>';
+      }).join('')+
+      '<br>Use o que já existe, senão o mesmo cliente fica com dois nomes.');
+  } else {
+    _clienteNota('Cliente novo: vai entrar na lista deste aparelho ao salvar.');
+  }
+}
 function atualizarClientes(){
   const arr=[];
   try{arr.push(...JSON.parse(localStorage.getItem('petro_receb')||'[]'));}catch(e){}
@@ -4638,6 +4831,71 @@ function atualizarClientes(){
      aviso que aparece sempre ninguém lê.
    · Só no lançamento NOVO (editId vazio): reabrir uma ficha para corrigir não
      é lançar outra. */
+/* COMO SE COMPARA O NOME DO CLIENTE - 07/12/2026
+   Retorno da Mari: "nao mostra para o recebimento que ja tem uma entrada do
+   cliente". A comparacao antiga era igualdade exata depois de tirar espaco e
+   caixa, e quem digita o nome na ADMISSAO nao e quem digita no COMERCIAL:
+   "CMV", "CMV Borrachas" e "C.M.V." eram tres clientes diferentes para o app,
+   e o aviso nunca aparecia.
+   Aqui o nome e reduzido a letras e numeros, sem acento e sem pontuacao, e
+   duas fichas casam quando um nome contem o outro como PALAVRA INTEIRA
+   (o espaco em volta e de proposito: assim "CMV" casa com "CMV Borrachas" e
+   nao casa com uma palavra que apenas contenha essas letras no meio).
+   Sem expressao regular por decisao: a lista de acentos fica a vista e nao
+   depende de escape, que ja quebrou arquivo aqui. */
+function _normNome(t){
+  var s=String(t==null?'':t).toLowerCase();
+  var ac='aaaaaeeeeiiiiooooouuuucn';
+  var de='áàâãäéèêëíìîïóòôõöúùûüçñ';
+  var out='';
+  for(var i=0;i<s.length;i++){
+    var ch=s.charAt(i), k=de.indexOf(ch);
+    if(k>=0){ out+=ac.charAt(k); continue; }
+    if((ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')){ out+=ch; continue; }
+    out+=' ';
+  }
+  var pe=out.split(' '), r=[];
+  for(var j=0;j<pe.length;j++){ if(pe[j])r.push(pe[j]); }
+  return r.join(' ');
+}
+function _semCodigo(t){
+  var p=String(t||'').split(' '), r=[], i;
+  for(i=0;i<p.length;i++){ if(p[i])r.push(p[i]); }
+  while(r.length>1){
+    var u=r[r.length-1], soNumero=true;
+    for(i=0;i<u.length;i++){ if(u.charAt(i)<'0'||u.charAt(i)>'9'){ soNumero=false; break; } }
+    if(!soNumero)break;
+    r.pop();
+  }
+  return r.join('');
+}
+function _mesmoCliente(a,b){
+  var x=_normNome(a), y=_normNome(b);
+  if(!x||!y)return false;
+  if(x===y)return true;
+  /* SIGLA COM PONTO - medido em 07/12/2026: "C.M.V." virava "c m v" (o ponto
+     vira espaco) e nao casava com "cmv". Comparar tambem sem espaco nenhum
+     resolve a sigla pontuada sem afrouxar o resto. */
+  var xj=x.split(' ').join(''), yj=y.split(' ').join('');
+  if(xj===yj)return true;
+  /* O CODIGO DO NAPHTA NO FIM DO NOME.
+     Medido em 07/12/2026: "C.M.V." virava "cmv" e o cliente na lista e
+     "Cmv 3795" - o codigo atras fazia as duas pontas nunca casarem. O codigo
+     identifica o cliente, nao e parte do nome dele: tirado dos dois lados, a
+     comparacao volta a ser entre nomes. Sai so numero no FIM (um "3795"
+     no meio do nome fica), e nunca a ultima palavra que sobrou, senao
+     "A2 7494" viraria nome vazio e casaria com qualquer coisa. */
+  var xc=_semCodigo(x), yc=_semCodigo(y);
+  if(xc&&yc&&xc===yc)return true;
+  /* UM NOME CONTEM O OUTRO, COMO PALAVRA INTEIRA.
+     O piso e de 3 caracteres: media com 4 e o teste mostrou que derrubava
+     justo o caso da Mari - "CMV" tem 3 letras e nao casava com
+     "CMV Borrachas Ltda". Com 2 ainda casaria por acaso dentro de outra
+     razao social, e com 3 o espaco em volta segura o resto. */
+  if(x.length>=3 && (' '+y+' ').indexOf(' '+x+' ')>=0)return true;
+  if(y.length>=3 && (' '+x+' ').indexOf(' '+y+' ')>=0)return true;
+  return false;
+}
 function _fichasAbertasDoCliente(nome){
   var alvo=String(nome||'').trim().toLowerCase();
   if(!alvo)return [];
@@ -4648,7 +4906,7 @@ function _fichasAbertasDoCliente(nome){
   fontes.forEach(function(d){
     if(!d||!d.id)return;
     var k=String(d.id); if(vistos[k])return;
-    if(String(d.cliente==null?'':d.cliente).trim().toLowerCase()!==alvo)return;
+    if(!_mesmoCliente(d.cliente,alvo))return;
     if((d.status||'Pendente')==='Atendido')return;
     vistos[k]=1; out.push(d);
   });
@@ -5221,6 +5479,11 @@ function carregarNuvem(tent,jaTenho){
           if(r.jaEnviado&&!c.jaEnviado)c.jaEnviado=r.jaEnviado;
           if(r.pdfEnviado&&!c.pdfEnviado){c.pdfEnviado=r.pdfEnviado;c.pdfEnviadoEm=r.pdfEnviadoEm;}
           if(r.orcPronto&&!c.orcPronto)c.orcPronto=r.orcPronto;
+          /* RESULTADO DO ORÇAMENTO — 07/12/2026, mesma assimetria do status:
+             resultado preenchido só existe porque alguém respondeu; vazio não
+             prova nada. Sem isto, uma linha da planilha que venceu por outro
+             motivo apagaria a resposta que a pessoa acabou de dar. */
+          if(r.resultadoOrc&&!c.resultadoOrc){c.resultadoOrc=r.resultadoOrc;c.resultadoOrcEm=r.resultadoOrcEm;}
           venceu=c;
         }
         if(!c)return;
@@ -5273,6 +5536,22 @@ function carregarNuvem(tent,jaTenho){
       });
       var merged=Object.keys(map).map(function(k){return map[k];});
       _preservarAcab(local,merged); // planilha não guarda o tipo de friso/medidas — repõe do aparelho
+      /* FOTO, DESENHO E ANEXO POR ITEM - 07/12/2026.
+         MEDIDO neste dia, com a mesclagem rodando de verdade: uma ficha com
+         desenho em imagem no item 2 e desenho em PDF anexado voltava da
+         planilha com anexos=0 e desenhoFoto=false. A planilha nao tem coluna
+         para foto nem para anexo, e aqui so se repunham foto da ficha e quatro
+         marcas - nada por item. Toda vez que a linha da planilha vencia a
+         disputa de mais recente (ou seja, sempre que alguem mexeu na ficha de
+         outro computador, que e exatamente "a proxima etapa"), o desenho de
+         cada item morria.
+         E por isto que a Mari dizia "os desenhos nao mostram na proxima
+         etapa": nao era a tela que deixava de mostrar, era o dado que ja
+         tinha sido jogado fora na leitura. */
+      try{
+        if(typeof window._preservarFotos==='function') window._preservarFotos(local,merged);
+        else console.warn('[Petro] preservacao de fotos por item indisponivel nesta carga');
+      }catch(e){ console.error('[Petro] erro ao preservar fotos por item:',e); }
       if(typeof window._ingestSheet==='function') window._ingestSheet(cloud); // grava os da planilha na memória e sobe p/ o Firebase
       /* ⚠️ PLANILHA QUE RESPONDE VAZIA — 01/10/2026
          Quando o crachá não é aceito, o Apps Script devolve lista VAZIA, com
@@ -5422,6 +5701,22 @@ function renderFromArray(arr,origem,acoes){
   if(typeof _pendAtualiza==='function')_pendAtualiza();
   filtrarLista();
   atualizarClientes();
+  /* O AVISO DE ENTRADA REPETIDA PRECISA SER REFEITO QUANDO A LISTA CHEGA
+     07/12/2026, retorno da Mari.
+     MEDIDO: _checarRepetida() so roda no change/blur do campo do cliente, e
+     nada o chamava de novo depois que a planilha ou o Firebase respondiam.
+     Quem abre o app e digita o cliente ANTES de a lista terminar de carregar
+     (que e o normal nas maquinas lentas do comercial, R52) comparava contra
+     uma lista vazia: nenhuma ficha encontrada, nenhum aviso, e o aviso nunca
+     mais voltava porque o campo nao era mais tocado.
+     Agora toda chegada de dado refaz a conta. A propria funcao se protege:
+     sem a caixa na tela, com ficha aberta para edicao ou com o campo vazio,
+     ela se esconde e nao faz nada. */
+  /* O catch CONTA o que aconteceu - 07/12/2026. Catch vazio aqui esconderia
+     exatamente o defeito que a Mari relatou: o aviso que simplesmente nao
+     aparece. Falha calada em quem avisa e o pior lugar para ter uma. */
+  try{ if(typeof _checarRepetida==='function')_checarRepetida(); }
+  catch(e){ console.error('[Petro] o aviso de entrada repetida falhou:', e); }
 }
 /* ═══ VOLTAR ONDE ELA ESTAVA — 04/12/2026 ════════════════════════
    Pedido da Mari: *"ao salvar, fechar ou enviar voltar para mesma posição que
@@ -5461,12 +5756,154 @@ function _irParaFichaNaLista(){
   el.classList.add('voltou');
   setTimeout(function(){ try{ el.classList.remove('voltou'); }catch(e){} },2600);
 }
-let STATUS_FILTRO='todos', AREA_FILTRO='todas';
+/* ═══ RESULTADO DO ORÇAMENTO — 07/12/2026 ═════════════════════════════════
+   A PERGUNTA DA MARI (vendas2@, 07/12 15:23): *"Quando um orçamento é
+   rejeitado pelo custo, o que faço no sistema? Excluo, marco com atendido ou
+   tem alguma outra coisa para fazer?"*
+
+   O sistema só tinha Pendente e Atendido: o orçamento aprovado e o recusado
+   pelo preço terminavam exatamente iguais. Dava para escrever o motivo nas
+   Observações gerais — e era o que restava —, mas a busca da lista procura só
+   por CLIENTE e NOTA FISCAL, e os filtros são botões fixos. O motivo escrito
+   à mão ficava legível na ficha e invisível para qualquer contagem. Foi o que
+   a Suzana apontou: "se se quiser filtrar pelo motivo não conseguimos".
+
+   POR QUE LISTA FECHADA, E NÃO TEXTO LIVRE: é esta lista que vira filtro e
+   vira número. Motivo que não estiver aqui cai em "não informado" e some do
+   indicador — por isso as quatro opções foram decididas antes de escrever.
+
+   O QUE ISTO NÃO É: não é um status novo. A ficha continua indo para
+   Atendido, com as mesmas regras de fila, de arquivamento e de prazo. O
+   resultado anda ao lado e responde outra pergunta: POR QUE aquela ficha
+   terminou. Misturar os dois faria a solicitação recusada sair da fila de
+   trabalho por um caminho que o resto do app não conhece.
+
+   VALE PARA QUALQUER FICHA QUE PASSOU PELO ORÇAMENTO (decisão da Suzana,
+   07/12), não só para a "Só orçamento": a peça que ESTÁ na Petro e teve o
+   orçamento recusado é justamente a que alguém precisa lembrar de devolver. */
+var RESULTADOS_ORC=[
+  {v:'Aprovado',       rot:'Aprovado — virou pedido',  curto:'Aprovado',     bg:'#D1F2EB', fg:'#0E6655'},
+  {v:'Recusado preço', rot:'Não aprovado — preço',     curto:'Preço',        bg:'#FADBD8', fg:'#922B21'},
+  {v:'Recusado prazo', rot:'Não aprovado — prazo',     curto:'Prazo',        bg:'#FDEBD0', fg:'#9C640C'},
+  {v:'Sem resposta',   rot:'Cliente não respondeu',    curto:'Sem resposta', bg:'#EAECEE', fg:'#5D6D7E'}
+];
+function _resInfo(v){
+  v=String(v||'').trim(); if(!v)return null;
+  for(var i=0;i<RESULTADOS_ORC.length;i++){ if(RESULTADOS_ORC[i].v===v)return RESULTADOS_ORC[i]; }
+  return null;   /* valor que não é dos quatro não vira selo nem entra na conta */
+}
+/* A ficha passou pelo orçamento? Quatro caminhos levam ao mesmo lugar, e é de
+   propósito que sejam quatro: a solicitação sem peça nasce para o orçamento;
+   a ficha que o Fábio devolveu tem `orcPronto`; a que está com ele agora tem
+   a etapa; e a antiga, de antes desses carimbos, se reconhece pelo que foi
+   preenchido na peça. Exigir um só deixaria ficha de fora em silêncio. */
+function _temOrcamento(d){
+  if(!d)return false;
+  if(d.soOrcamento==='Sim')return true;
+  if(d.orcPronto)return true;
+  if(String(d.etapa||'')==='orcamento')return true;
+  var ps=Array.isArray(d.pecas)?d.pecas:[];
+  for(var i=0;i<ps.length;i++){ var p=ps[i]||{};
+    if(p.preco||p.molde||p.formula||p.pesoOrc)return true; }
+  return false;
+}
+function _acharFicha(id){
+  var d=(LISTA_ATUAL||[]).filter(function(x){return x&&String(x.id)===String(id);})[0];
+  if(d)return d;
+  try{ return (JSON.parse(localStorage.getItem('petro_receb')||'[]')
+        .filter(function(x){return x&&String(x.id)===String(id);})[0])||null; }catch(e){ return null; }
+}
+/* ═══ O CLIQUE DO BOTAO DE CONCLUIR PASSA POR AQUI ═══════════════════════════════════════
+   Ficha sem orçamento nenhum segue direto para o caminho de sempre: não faz
+   sentido perguntar o resultado de um orçamento que não existe. */
+function concluirFicha(id){
+  var d=_acharFicha(id);
+  if(d&&_temOrcamento(d)&&!_resInfo(d.resultadoOrc)){ abrirResultado(id,true); return; }
+  window.marcarAtendido(id);
+}
+var _resAlvo=null,_resConcluir=false;
+function abrirResultado(id,concluirDepois){
+  var d=_acharFicha(id); if(!d)return;
+  _resAlvo=id; _resConcluir=!!concluirDepois;
+  var f=document.getElementById('resFicha');
+  if(f)f.textContent=(typeof _rotuloFicha==='function'?(_rotuloFicha(id)||''):'')||'este recebimento';
+  var box=document.getElementById('resOpcoes');
+  if(box){
+    box.innerHTML=RESULTADOS_ORC.map(function(o){
+      var marcado=(String(d.resultadoOrc||'')===o.v);
+      return '<button class="btn" style="text-align:left;background:'+o.bg+';color:'+o.fg
+        +';border:'+(marcado?('2px solid '+o.fg):'1px solid var(--borda)')
+        +';border-radius:9px;padding:11px 14px;font-weight:700;cursor:pointer"'
+        +' data-res="'+o.v+'" onclick="escolherResultado(this.getAttribute(\'data-res\'))">'
+        +o.rot+(marcado?'  (marcado hoje)':'')+'</button>';
+    }).join('');
+  }
+  var rod=document.getElementById('resRodape');
+  if(rod)rod.textContent=_resConcluir
+    ? 'Ao escolher, a ficha também é marcada como atendida.'
+    : 'Só troca o resultado. A situação da ficha não muda.';
+  /* "Concluir sem informar" só existe quando se está concluindo. Numa troca de
+     resultado ele não teria o que fazer, e botão que não faz nada confunde. */
+  var pular=document.getElementById('resPular');
+  if(pular)pular.style.display=_resConcluir?'':'none';
+  var m=document.getElementById('resModal'); if(m)m.classList.add('show');
+}
+function fecharResultado(){
+  var m=document.getElementById('resModal'); if(m)m.classList.remove('show');
+  _resAlvo=null; _resConcluir=false;
+}
+function escolherResultado(valor){
+  var id=_resAlvo, concl=_resConcluir;
+  if(id==null)return;
+  fecharResultado();
+  salvarResultadoOrc(id,valor,concl);
+}
+/* Concluir sem informar é o NA desta pergunta: a regra da casa é que pergunta
+   obrigatória sem saída trava o trabalho (já aconteceu três vezes). Quem não
+   sabe o resultado ainda assim precisa fechar a ficha — e o que falta aparece
+   no selo "resultado?" da lista, no chip "Falta informar" e no resumo, em vez
+   de virar uma resposta inventada que suja o indicador. */
+function resultadoSemInformar(){
+  var id=_resAlvo; if(id==null)return;
+  fecharResultado();
+  window.marcarAtendido(id);
+}
+function salvarResultadoOrc(id,valor,concluirDepois){
+  var info=_resInfo(valor); if(!info)return;
+  var now=Date.now();
+  /* ⚠️ LER MAL A LISTA NÃO PODE VIRAR GRAVAR LISTA VAZIA — 07/12/2026.
+     A primeira versão disto engolia a falha do JSON.parse num catch vazio e
+     seguia com a lista em branco. Duas linhas abaixo vem o _guardaReceb, que
+     teria apagado TODAS as fichas do aparelho para registrar uma palavra.
+     Agora a falha para a função e aparece na tela: quem lê mal não grava. */
+  var arr=null;
+  try{ arr=JSON.parse(localStorage.getItem('petro_receb')||'[]'); }
+  catch(e){ console.error('[Petro] lista local ilegível ao gravar o resultado', e); }
+  if(!Array.isArray(arr)){ toast('Não consegui ler a lista deste aparelho — o resultado não foi gravado.'); return; }
+  arr.forEach(function(a){ if(String(a.id)===String(id)){
+    a.resultadoOrc=valor; a.resultadoOrcEm=now; a.updatedAt=now; } });
+  /* pelo _guardaReceb, como o marcarAtendido: aparelho cheio não pode matar a
+     função antes de a informação chegar à planilha (lição de 02/10/2026) */
+  _guardaReceb(arr);
+  (LISTA_ATUAL||[]).forEach(function(a){ if(String(a.id)===String(id)){
+    a.resultadoOrc=valor; a.resultadoOrcEm=now; a.updatedAt=now; } });
+  if(SHEET_URL)postSheet(SHEET_URL,{action:'resultado',id:id,resultado:valor});
+  if(typeof window._fbForcarEnvio==='function')setTimeout(window._fbForcarEnvio,300);
+  if(concluirDepois){ window.marcarAtendido(id,true); return; }
+  if(typeof _marcarVolta==='function')_marcarVolta(id);
+  renderFromArray(LISTA_ATUAL,document.getElementById('origemLbl').textContent,ACOES_ATUAL);
+  toast('Resultado: '+info.rot);
+}
+
+let STATUS_FILTRO='todos', AREA_FILTRO='todas', RES_FILTRO='todos';
 function setStatusFiltro(s){STATUS_FILTRO=s;
   document.querySelectorAll('#statusFiltro .chip').forEach(c=>c.classList.toggle('on',c.dataset.s===s));
   filtrarLista();}
 function setAreaFiltro(a){AREA_FILTRO=a;
   document.querySelectorAll('#areaFiltro .chip').forEach(c=>c.classList.toggle('on',c.dataset.a===a));
+  filtrarLista();}
+function setResFiltro(r){RES_FILTRO=r;
+  document.querySelectorAll('#resFiltro .chip').forEach(c=>c.classList.toggle('on',c.dataset.r===r));
   filtrarLista();}
 function filtrarLista(){
   const qel=document.getElementById('buscaCliente');
@@ -5476,8 +5913,18 @@ function filtrarLista(){
     if(STATUS_FILTRO==='pendentes'&&st==='Atendido')return false;
     if(STATUS_FILTRO==='atendidos'&&st!=='Atendido')return false;
     if(AREA_FILTRO!=='todas'&&(d.etapa||'comercial')!==AREA_FILTRO)return false;
+    /* RESULTADO DO ORÇAMENTO - 07/12/2026. 'faltando' não é o mesmo que
+       'sem resposta': 'faltando' é ficha com orçamento que ninguém respondeu
+       AQUI DENTRO - a fila de trabalho de quem vai atrás do cliente. 'Sem
+       resposta' é resposta: o cliente sumiu, e isso já é informação. */
+    if(RES_FILTRO!=='todos'){
+      const _rv=String(d.resultadoOrc||'');
+      if(RES_FILTRO==='faltando'){ if(_rv||!_temOrcamento(d))return false; }
+      else if(_rv!==RES_FILTRO)return false;
+    }
     // String() aqui também: cliente/NF podem voltar da planilha como número
-    if(q&&!(String(d.cliente||'').toLowerCase().includes(q)||String(d.nf||'').toLowerCase().includes(q)))return false;
+    /* a busca tambem acha pela identificacao (07/12/2026) */
+    if(q&&!(String(d.cliente||'').toLowerCase().includes(q)||String(d.nf||'').toLowerCase().includes(q)||_refDe(d).toLowerCase().includes(q)))return false;
     return true;
   });
   arr.sort((a,b)=>(Number(b.id)||0)-(Number(a.id)||0)); // mais recente primeiro
@@ -5496,12 +5943,24 @@ function filtrarLista(){
        procurando no galpão uma peça que nunca chegou. Amarelo da Petro. */
     const selo=(d.soOrcamento==='Sim')
       ? '<span class="badge" style="background:#FFCC00;color:#000;font-weight:800">SÓ ORÇAMENTO</span>' : '';
+    /* SELO DO RESULTADO - 07/12/2026. Fica na MESMA linha do selo amarelo e
+       do estado: quem bate o olho na lista precisa ver, sem abrir a ficha,
+       que aquele orçamento foi recusado - senão o 'Concluído' verde conta a
+       história pela metade. A ficha concluída que passou pelo orçamento e está
+       sem resultado mostra 'resultado?', e o selo é o botão: clicar abre a
+       mesma janela. Marca que só acusa, sem levar até o conserto, vira enfeite. */
+    const _ri=_resInfo(d.resultadoOrc);
+    const seloRes=_ri
+      ? ('<span class="badge" style="background:'+_ri.bg+';color:'+_ri.fg+';font-weight:800;cursor:pointer" title="'+_ri.rot+' - tocar para trocar" onclick="abrirResultado(\''+d.id+'\',false)">'+_ri.curto+'</span>')
+      : ((concl&&_temOrcamento(d))
+          ? ('<span class="badge" style="background:#fff;border:1px dashed #bbb;color:#777;cursor:pointer" title="Dizer como terminou este orçamento" onclick="abrirResultado(\''+d.id+'\',false)">resultado?</span>')
+          : '');
     const _plist=Array.isArray(d.pecas)?d.pecas:[];
     const _np=_plist.length;
     const _tq=_plist.reduce((s,p)=>s+(parseInt(p&&p.qtde,10)||0),0);
     const _pcs=_np+' item(ns)'+(_tq?(' · '+_tq+' pç'):'');
     return `<div class="saved-item" data-id="${d.id}">
-      <div style="flex:1;min-width:0"><b>${d.cliente||'—'}</b> ${d.nf?('· NF '+d.nf):''} ${selo} ${badge}<br>
+      <div style="flex:1;min-width:0"><b>${d.cliente||'—'}</b>${_refDe(d)?(' <span class="mini" style="background:#f0f0f0;padding:1px 5px;border-radius:4px">'+_esc(_refDe(d))+'</span>'):''} ${d.nf?('· NF '+d.nf):''} ${selo} ${badge} ${seloRes}<br>
       <!-- quem fez e a que horas (28/10/2026): na lista, logo abaixo do cliente,
            que é onde a Suzana bate o olho para saber quando a admissão foi feita -->
       <span class="mini">${d.servico||''} · ${_pcs} · ${fmtData(d.data)}${d.resp?(' · '+d.resp):''}</span>
@@ -5512,7 +5971,7 @@ function filtrarLista(){
         <button class="ic" title="Salvar / sincronizar (sem enviar)" onclick="salvarLinha('${d.id}')">💾</button>
         <button class="ic" title="Enviar por e-mail" style="color:#1F618D;font-weight:800" onclick="openEnviar('${d.id}')">📧</button>
         ${etapa==='orcamento'?`<button class="ic" title="Orçamento pronto — devolver ao comercial" style="color:#1e9e54;font-weight:800;font-size:12px" onclick="orcamentoPronto('${d.id}')">➡ COM</button>`:''}
-        ${concl?`<button class="ic" title="Reabrir (voltar para pendente)" onclick="reabrir('${d.id}')">↩️</button>`:`<button class="ic icok" title="Concluir (atendido)" onclick="marcarAtendido('${d.id}')">✔️</button>`}
+        ${concl?`<button class="ic" title="Reabrir (voltar para pendente)" onclick="reabrir('${d.id}')">↩️</button>`:`<button class="ic icok" title="Concluir (atendido)" onclick="concluirFicha('${d.id}')">✔️</button>`}
         <button class="ic icdel" title="Excluir" onclick="excluirRec('${d.id}')">🗑</button>
       </div></div>`;
   }).join('');
@@ -5536,6 +5995,17 @@ function renderDash(arr){
   const atend=receb.filter(d=>(d.status||'Pendente')==='Atendido').length;
   const pend=pedidos-atend;
   const soOrcPend=soOrc.filter(d=>(d.status||'Pendente')!=='Atendido').length;
+  /* RESULTADO DO ORÇAMENTO — 07/12/2026. Conta sobre TODA ficha que passou
+     pelo orçamento, com peça ou sem. "Falta informar" aparece de propósito:
+     indicador que esconde o próprio buraco mente devagar — quem lê "2 perdidos
+     no preço" precisa saber se são 2 de 3 ou 2 de 40. É o mesmo caminho do
+     tempo do Bambury no SGQ (05/11): a conta não zera, e o mês diz quantos
+     ainda faltam. */
+  const comOrc=arr.filter(d=>_temOrcamento(d));
+  const rApr=comOrc.filter(d=>d.resultadoOrc==='Aprovado').length;
+  const rPreco=comOrc.filter(d=>d.resultadoOrc==='Recusado preço').length;
+  const rPrazo=comOrc.filter(d=>d.resultadoOrc==='Recusado prazo').length;
+  const rFalta=comOrc.filter(d=>!_resInfo(d.resultadoOrc)).length;
   const tipos={};arr.forEach(d=>{const t=(d.servico||'—').split(' — ')[0];tipos[t]=(tipos[t]||0)+1;});
   const maxT=Math.max.apply(null,Object.values(tipos));
   const kpis=`<div class="kpis">
@@ -5546,6 +6016,11 @@ function renderDash(arr){
   </div>`+(soOrc.length?`<div class="kpis" style="margin-top:6px">
     <div class="kpi" style="border-left:4px solid #FFCC00"><div class="kn">${soOrc.length}</div><div class="kl">Só orçamento (sem peça)</div></div>
     <div class="kpi" style="border-left:4px solid #FFCC00"><div class="kn" style="color:#E67E22">${soOrcPend}</div><div class="kl">Aguardando preço</div></div>
+  </div>`:'')+(comOrc.length?`<div class="kpis" style="margin-top:6px">
+    <div class="kpi"><div class="kn" style="color:#0E6655">${rApr}</div><div class="kl">Orçamentos aprovados</div></div>
+    <div class="kpi"><div class="kn" style="color:#922B21">${rPreco}</div><div class="kl">Perdidos no preço</div></div>
+    <div class="kpi"><div class="kn" style="color:#9C640C">${rPrazo}</div><div class="kl">Perdidos no prazo</div></div>
+    <div class="kpi"><div class="kn" style="color:#7F8C8D">${rFalta}</div><div class="kl">Falta informar</div></div>
   </div>`:'');
   const bars=Object.entries(tipos).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`
     <div class="bar"><span class="bl">${t}</span><span class="btrack"><span class="bfill" style="width:${Math.round(n/maxT*100)}%"></span></span><span class="bn">${n}</span></div>`).join('');
@@ -5615,9 +6090,13 @@ function excluirRec(id){
    seguinte devolver "Pendente" e o app apagava o Concluído da tela sem avisar
    ninguém. Com o carimbo, o aparelho só entrega o comando para a planilha
    depois que ela mostrar que foi carimbada DEPOIS do clique (ver mesclagem). */
-function marcarAtendido(id){
+function marcarAtendido(id,jaConfirmado){
   var _r=_rotuloFicha(id);
-  if(!confirm('Marcar como ATENDIDO e finalizar:\n\n'+(_r||'este recebimento')+'\n\nÉ este mesmo?'))return;
+  /* `jaConfirmado` — 07/12/2026. Só é verdadeiro quando quem chamou JÁ mostrou
+     o nome do cliente e já teve o sim: é o caso da janela do resultado do
+     orçamento. Duas confirmações seguidas para a mesma ação ensinam a clicar
+     sem ler, que é o contrário do que a confirmação serve. */
+  if(!jaConfirmado && !confirm('Marcar como ATENDIDO e finalizar:\n\n'+(_r||'este recebimento')+'\n\nÉ este mesmo?'))return false;
   var now=Date.now();
   let arr=JSON.parse(localStorage.getItem('petro_receb')||'[]');
   arr.forEach(a=>{if(String(a.id)===String(id)){a.status='Atendido';a.statusEm=now;a.updatedAt=now;}});
@@ -5637,6 +6116,7 @@ function marcarAtendido(id){
   if(typeof window._fbForcarEnvio==='function')setTimeout(window._fbForcarEnvio,300);
   _marcarVolta(id);   // 04/12/2026 — a lista inteira é remontada aqui
   renderFromArray(LISTA_ATUAL,document.getElementById('origemLbl').textContent,ACOES_ATUAL);toast('Marcado como atendido');
+  return true;   // 07/12/2026 — o embrulho do Firebase depende desta resposta
 }
 function reabrir(id){
   var _r=_rotuloFicha(id);
@@ -5773,7 +6253,7 @@ function carregarParaEditar(id){
     });
     aplicarTipoFicha();
   }
-  setV('resp',d.resp);setV('data',d.data);setV('cliente',d.cliente);setV('contato',d.contato);setV('fone',d.fone);
+  setV('resp',d.resp);setV('data',d.data);setV('cliente',d.cliente);setV('refCliente',d.refCliente);setV('contato',d.contato);setV('fone',d.fone);
   setV('nf',d.nf);setV('obs',d.obs);
   if(d.nf==='SEM NOTA'){var _sn=document.getElementById('nfSemNota');if(_sn){_sn.checked=true;toggleSemNota();}}
   splitSel('transp',d.transp,'transpDesc');
@@ -6236,7 +6716,12 @@ function limparForm(ask){
   if(_ar){_ar.classList.add('hide');_ar.innerHTML='';}
   var _eb=document.getElementById('edBarra'); if(_eb&&!editId)_eb.classList.add('hide');
   var _bf=document.getElementById('btFechar'); if(_bf&&!editId)_bf.classList.add('hide');
-  ['resp','cliente','contato','fone','transpDesc','nf','embTipoDesc','servicoDesc','obs','nfQtdeNota','nfQtdeReceb','assNome','assDoc'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  ['resp','cliente','refCliente','contato','fone','transpDesc','nf','embTipoDesc','servicoDesc','obs','nfQtdeNota','nfQtdeReceb','assNome','assDoc'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});
+  /* O campo volta a SO-LEITURA - 07/12/2026. Sem isto, uma ficha em que
+     alguem usou "Cliente novo" deixaria o campo digitavel para a ficha
+     seguinte, e a lista perderia o sentido na segunda ficha do dia. */
+  var _cl=document.getElementById('cliente'); if(_cl)_cl.readOnly=true;
+  _escNovo=false; if(typeof _clienteNota==='function')_clienteNota('');
   if(typeof assLimpar==='function'){ try{ assLimpar(); }catch(e){} }
   var _nsn=document.getElementById('nfSemNota');if(_nsn)_nsn.checked=false;
   var _nf=document.getElementById('nf');if(_nf)_nf.disabled=false;
@@ -6493,6 +6978,9 @@ document.getElementById('cliente').addEventListener('blur',_preencheCliente);
    do campo digitando). Os dois, porque o datalist nem sempre dispara change. */
 document.getElementById('cliente').addEventListener('change',_checarRepetida);
 document.getElementById('cliente').addEventListener('blur',_checarRepetida);
+/* Cliente novo: confere a cada letra se ele JA existe com outra grafia
+   (07/12/2026). Enquanto o campo e so-leitura isto nao roda. */
+document.getElementById('cliente').addEventListener('input',_conferirClienteNovo);
 // menu lateral no computador (roda cedo, antes das partes pesadas)
 try{
   initSecoes();
@@ -6686,6 +7174,22 @@ try{ if(!document.querySelectorAll('#pecas .peca').length) addPeca(); }catch(e){
     fdoc = firebase.firestore().collection('petro').doc('dados');
     _fbReady=true; console.log('[Firebase] conectado ✓');
   }catch(e){ console.warn('[Firebase] init:', e.message); }
+  /* A MESMA funcao serve as duas pontas, e e publicada ACIMA da linha que
+     desiste - 07/12/2026.
+     _preservarFotos nasceu aqui dentro, no bloco do Firebase, que e uma
+     funcao fechada: a mesclagem da PLANILHA (outro bloco de script) nao a
+     alcancava e ficou sem preservar nada por item. Escrever uma segunda copia
+     la seria o erro de "dois caminhos para a mesma coisa": um envelheceria
+     calado.
+     POR QUE ACIMA DO return: a primeira versao deste conserto publicava a
+     funcao no fim do bloco, e a propria medicao avisou
+     ("preservacao de fotos por item indisponivel nesta carga") - sem o SDK do
+     Firebase o bloco para no return abaixo e nunca chegava la. Sem internet,
+     ou com o Firebase bloqueado, e EXATAMENTE o caso das maquinas do
+     comercial (R52), que e onde o desenho mais se perde. A declaracao da
+     funcao e icada pelo navegador, entao publicar daqui e valido. */
+  try{ window._preservarFotos=_preservarFotos; }
+  catch(e){ console.error('[Petro] nao consegui publicar a preservacao de fotos por item:', e); }
   if(!_fbReady) return;
 
   function _sig(arr){ return (arr||[]).map(function(r){return (r&&r.id)+':'+((r&&r.updatedAt)||0);}).sort().join('|'); }
@@ -6781,6 +7285,26 @@ try{ if(!document.querySelectorAll('#pecas .peca').length) addPeca(); }catch(e){
       if(!r||r.id==null) return; var lr=m[r.id]; if(!lr) return;
       if(!r.assinatura && lr.assinatura) r.assinatura=lr.assinatura;
       if((!r.fotos||!r.fotos.length) && lr.fotos && lr.fotos.length) r.fotos=lr.fotos;
+      /* ANEXO DO CLIENTE - 07/12/2026, retorno da Mari: "os desenhos nao
+         mostram na proxima etapa".
+         O desenho em PDF nao mora na peca: ele entra como anexo da ficha,
+         marcado com pecaIdx (decisao de 03/11). Esta funcao cuidava de foto,
+         assinatura, desenho em imagem, ponteira e furo, e NAO cuidava de
+         anexo - entao o PDF que a Mari prendia em cada item desaparecia.
+         Dois casos, medidos:
+           - a lista que chegou nao tem anexo nenhum: repoe a do aparelho;
+           - a lista chegou com as entradas mas SEM o src (a sincronizacao
+             retira o conteudo pelo limite de 1 MB): repoe so o src, por
+             posicao, e preserva o pecaIdx que diz de qual item e. */
+      if((!r.anexos||!r.anexos.length) && lr.anexos && lr.anexos.length){ r.anexos=lr.anexos; }
+      else if(r.anexos && lr.anexos){
+        r.anexos.forEach(function(a,i){
+          var la=lr.anexos[i]; if(!a||!la) return;
+          if(!a.src && la.src) a.src=la.src;
+          if(a.pecaIdx==null && la.pecaIdx!=null) a.pecaIdx=la.pecaIdx;
+          if(!a.pecaPid && la.pecaPid) a.pecaPid=la.pecaPid;
+        });
+      }
       if(r.pecas && lr.pecas) r.pecas.forEach(function(p,i){
         var lp=lr.pecas[i]; if(!lp) return;
         if((!p.desenhoFoto)&&lp.desenhoFoto) p.desenhoFoto=lp.desenhoFoto;
@@ -6855,9 +7379,24 @@ try{ if(!document.querySelectorAll('#pecas .peca').length) addPeca(); }catch(e){
   if(typeof window.marcarAtendido==='function'){
     var _ma=window.marcarAtendido;
     window.marcarAtendido=function(id){
-      _ma(id);
+      /* 07/12/2026 — DOIS CONSERTOS AQUI, e os dois apareceram ao ligar a
+         janela do resultado do orçamento.
+
+         1) `apply` em vez de `_ma(id)`: o embrulho engolia o segundo
+            argumento, então quem chamasse marcarAtendido(id,true) para pular
+            a confirmação já respondida levava a pergunta na cara de novo.
+
+         2) o carimbo só acontece se a ação ACONTECEU. Antes, quem clicasse em
+            concluir e dissesse NÃO na confirmação saía daqui com updatedAt
+            novo e um envio agendado: a ficha não mudava, mas passava a ganhar
+            a disputa de "quem é mais recente" contra a alteração verdadeira
+            de outro computador. É o mesmo formato do defeito do excluirRec de
+            06/12 — cancelar não pode deixar rastro. */
+      var okAt=_ma.apply(this,arguments);
+      if(okAt===false)return false;
       try{ var a=_getReceb(); a.forEach(function(r){ if(String(r.id)===String(id)) r.updatedAt=Date.now(); }); localStorage.setItem(KEY,JSON.stringify(a)); }catch(e){}
       if(!_fbAplicando)_fbAgendar();
+      return okAt;
     };
   }
   if(typeof window.excluirRec==='function'){
