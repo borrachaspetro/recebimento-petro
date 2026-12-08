@@ -582,6 +582,7 @@
           <div class="chip" data-r="Aprovado" onclick="setResFiltro('Aprovado')">Aprovados</div>
           <div class="chip" data-r="Recusado preço" onclick="setResFiltro('Recusado preço')">Preço</div>
           <div class="chip" data-r="Recusado prazo" onclick="setResFiltro('Recusado prazo')">Prazo</div>
+          <div class="chip" data-r="Recusado qualidade" onclick="setResFiltro('Recusado qualidade')">Qualidade</div>
           <div class="chip" data-r="Sem resposta" onclick="setResFiltro('Sem resposta')">Sem resposta</div>
           <div class="chip" data-r="faltando" onclick="setResFiltro('faltando')">Falta informar</div>
         </div>
@@ -803,7 +804,7 @@ const pecasState={}; // id -> {cb:'', visual:{}}
    estiver diferente do dos outros, aquele aparelho está atrasado.
    ATENÇÃO: "R 02-1" é a revisão do FORMULÁRIO (documento do SGQ) e não muda
    junto — são coisas diferentes. */
-const APP_VERSAO='v85';
+const APP_VERSAO='v86';
 const APP_DATA='07/12/2026';
 const SHEET_URL_PADRAO='https://script.google.com/macros/s/AKfycby1_Z5dh1Ug3lZe-ZPft0jGvdNpUB7celSCpWeY25q7Vb9YctDB81gKXrnYJRn1fWHlAw/exec';
 const CHAVE='petro-r02-9f4c1a';
@@ -2291,11 +2292,46 @@ function _subFotos(d){
 function renderDesenho(id){ setTimeout(function(){try{renderTodasFotos();}catch(e){}},0);
   const box=document.querySelector('#peca-'+id+' .deFoto');
   if(!box)return;
-  const f=pecasState[id].desenhoFoto||'';
+  const st=pecasState[id]||{};
+  const f=st.desenhoFoto||'';
+  const anexar=`<label class="subfotobtn">📎 Desenho: foto ou arquivo<input type="file" accept="application/pdf,image/*" hidden onchange="desenhoFoto(${id},event)"></label>`;
+  /* ═══ A IMAGEM EXISTE E NAO CHEGOU AQUI - 08/12/2026 ════════════════════
+     Terceira cobranca da Mari: "os desenhos nao mostram na proxima etapa".
+     MEDIDO em 08/12: a planilha nao carregava NADA sobre o desenho, nem o
+     Sim/Nao - entao todo computador que lia da planilha abria a ficha como se
+     o item nao tivesse desenho, e isso e uma resposta ERRADA afirmada como
+     certa. A coluna "Desenho do item" (67) resolveu o SABER; a imagem em si so
+     viaja pelo Storage do Firebase, e nenhuma coluna carrega foto.
+     Entao, quando sabemos que existe e nao esta aqui, a tela DIZ isso e
+     oferece buscar - em vez de ficar calada, que e o que fazia a proxima etapa
+     concluir que o desenho nunca foi anexado. */
   box.innerHTML=f
     ? `<div class="subthumb"><img src="${f}"><button type="button" class="subrmfoto" onclick="desenhoDelFoto(${id})">×</button></div>`
-    : `<label class="subfotobtn">📎 Desenho: foto ou arquivo<input type="file" accept="application/pdf,image/*" hidden onchange="desenhoFoto(${id},event)"></label>`
+    : (st.desenhoArq
+        ? `<div class="alert" style="margin:0 0 6px;background:#FFF8DC;border-left:4px solid #FFCC00;padding:8px">
+             <b>Este item tem desenho, e a imagem não chegou a este computador.</b><br>
+             <span class="mini">O desenho fica guardado na nuvem, não na planilha. Toque em buscar; se não vier, é a conexão deste computador — use <b>Testar conexão</b>.</span><br>
+             <button type="button" class="ic" style="font-weight:700;margin-top:6px" onclick="_buscarDesenhoDaNuvem(${id})">Buscar o desenho</button>
+           </div>` + anexar
+        : anexar)
       + _dicaDesenhoPdf(id);
+}
+/* Busca de novo, a pedido de quem esta na tela. Usa o MESMO caminho de sempre
+   (_comFotosDaNuvem + _reaplicarFotosForm): caminho novo seria uma segunda
+   porta para a mesma coisa, e isso ja custou versao neste projeto. */
+function _buscarDesenhoDaNuvem(pid){
+  if(!editId){ toast('Abra a ficha pela lista para buscar o desenho'); return; }
+  if(typeof _comFotosDaNuvem!=='function'){ toast('Este computador não está ligado à nuvem'); return; }
+  var d=(Array.isArray(LISTA_ATUAL)?LISTA_ATUAL:[]).find(function(x){return String(x.id)===String(editId);});
+  if(!d){ toast('Ficha não encontrada na lista'); return; }
+  toast('Buscando o desenho…');
+  var copia=Object.assign({},d,{pecas:(d.pecas||[]).map(function(x){return Object.assign({},x);})});
+  _comFotosDaNuvem(copia,function(dd){
+    try{ if(typeof _reaplicarFotosForm==='function')_reaplicarFotosForm(dd); }catch(e){}
+    var st2=pecasState[pid];
+    if(st2&&!st2.desenhoFoto)toast('O desenho não chegou — confira a conexão em Testar conexão');
+    else toast('Desenho carregado');
+  });
 }
 /* O PDF do desenho não cabe dentro da peça: a peça guarda `desenhoFoto`, que é
    uma IMAGEM e é usada como imagem em três lugares (as fotos que sobem, a
@@ -2808,7 +2844,7 @@ function coletarPecas(){
       tecInserto:(st.tec&&st.tec.inserto)||'',
       garantia:pecasState[id].garantia||'',garMotivo:g('p_garmotivo'),
       molde:g('p_molde'),formula:g('p_formula'),pesoOrc:g('p_pesoorc'),preco:g('p_preco'),
-      desenhoSN:st.desenhoSN||'',desenhoFoto:st.desenhoFoto||'',fotosPeca:(st.fotosPeca||[]).slice(),
+      desenhoSN:st.desenhoSN||'',desenhoFoto:st.desenhoFoto||'',desenhoArq:!!(st.desenhoFoto||st.desenhoArq),fotosPeca:(st.fotosPeca||[]).slice(),
       ponteiraSN:ptSN,ponteiras:ptArr,furoSN:fcSN,furos:fcArr,estado:estado,
       ponteiraCons:ptCons,furoCons:fcCons,
       visual:{ponteira:ptResumo,furo:fcResumo,estado:estado}
@@ -4896,6 +4932,34 @@ function _mesmoCliente(a,b){
   if(y.length>=3 && (' '+x+' ').indexOf(' '+y+' ')>=0)return true;
   return false;
 }
+/* QUAL ENTRADA IMPORTA PARA QUEM VAI LANCAR OUTRA - 08/12/2026
+   TERCEIRA vez que a Mari pediu isto. As duas primeiras vezes eu consertei a
+   comparacao de nomes e o recalculo da lista, e as duas ficam ACIMA do filtro
+   que ja tinha jogado a ficha fora:
+       if((d.status||'Pendente')==='Atendido')return;
+
+   MEDIDO em 08/12 contra o arquivo no ar, com 8 cenarios: o aviso aparecia em
+   7 e ficava CALADO em exatamente um - a ficha marcada "Atendido". E e esse o
+   caso dela: "quando tem 1 orcamento ja enviado ao cliente". Orcamento enviado
+   = trabalho do comercial concluido = Atendido. A pergunta dela no mesmo dia
+   confirma ("excluo, marco com atendido?").
+
+   Mas incluir TODA ficha Atendida encheria o aviso de trabalho ja encerrado, e
+   aviso que aparece sempre ninguem le. Entao entra so o que ainda esta de pe:
+   SO ORCAMENTO, enviado, e sem resposta registrada. Quem marca Aprovado ou Nao
+   aprovado fecha o assunto e o aviso para de falar dele - e esse e o campo
+   "Resultado do orcamento", que nasceu em 07/12 justo da pergunta dela. */
+function _orcEnviadoSemResposta(d){
+  if(!d)return false;
+  if(d.soOrcamento!=='Sim')return false;
+  var r=String(d.resultadoOrc||'').trim();
+  return (!r || r==='Sem resposta');
+}
+function _entradaQueImporta(d){
+  if(!d)return false;
+  if((d.status||'Pendente')!=='Atendido')return true;
+  return _orcEnviadoSemResposta(d);
+}
 function _fichasAbertasDoCliente(nome){
   var alvo=String(nome||'').trim().toLowerCase();
   if(!alvo)return [];
@@ -4907,12 +4971,16 @@ function _fichasAbertasDoCliente(nome){
     if(!d||!d.id)return;
     var k=String(d.id); if(vistos[k])return;
     if(!_mesmoCliente(d.cliente,alvo))return;
-    if((d.status||'Pendente')==='Atendido')return;
+    if(!_entradaQueImporta(d))return;
     vistos[k]=1; out.push(d);
   });
   /* a solicitação de orçamento primeiro: é o caso que ela descreveu, e é a
      que contém o trabalho já feito que não pode ser refeito do zero */
   out.sort(function(a,b){
+    /* entrada ABERTA antes de orcamento ja enviado: quem esta lancando precisa
+       ver primeiro a ficha que ainda esta em andamento (08/12/2026) */
+    var aa=((a.status||'Pendente')==='Atendido')?1:0, ab=((b.status||'Pendente')==='Atendido')?1:0;
+    if(aa!==ab)return aa-ab;
     var sa=(a.soOrcamento==='Sim')?0:1, sb=(b.soOrcamento==='Sim')?0:1;
     if(sa!==sb)return sa-sb;
     return (Number(b.id)||0)-(Number(a.id)||0);
@@ -4926,30 +4994,52 @@ function _checarRepetida(){
   if(editId){ box.classList.add('hide'); box.innerHTML=''; return; }
   var lista=_fichasAbertasDoCliente(el?el.value:'');
   if(!lista.length){ box.classList.add('hide'); box.innerHTML=''; return; }
-  var linhas=lista.slice(0,4).map(function(d){
+  /* DOIS GRUPOS, NAO UMA LISTA SO - 08/12/2026
+     "entrada aberta" e "orcamento ja enviado ao cliente" pedem acoes opostas:
+     na primeira, abra a que existe em vez de lancar outra; na segunda, o
+     trabalho ja foi feito e o cliente e que ainda nao respondeu. Misturar as
+     duas num amontoado faria quem lanca tratar as duas igual. */
+  function linhaDe(d){
     var etapa={admissao:'Admissão',comercial:'Comercial',orcamento:'Orçamento'}[d.etapa||'comercial']||'Comercial';
     var selo=(d.soOrcamento==='Sim')
       ? '<b style="background:#FFCC00;color:#000;padding:1px 6px;border-radius:4px">SÓ ORÇAMENTO</b> '
       : '';
     var qnd=(typeof _registradoEm==='function'&&_registradoEm(d))?_registradoEm(d):(typeof fmtData==='function'?fmtData(d.data):'');
     var pcs=((d.pecas||[]).length||0);
+    var ref=(typeof _refDe==='function')?(_refDe(d)||''):(d.refCliente||'');
     return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;'+
       'padding:6px 0;border-top:1px solid rgba(0,0,0,.08)">'+
       '<span style="flex:1;min-width:140px">'+selo+'em <b>'+etapa+'</b>'+
         (d.nf?(' · NF '+_esc(String(d.nf))):'')+
         (pcs?(' · '+pcs+' item'+(pcs>1?'ns':'')):'')+
+        (ref?('<br><b>'+_esc(String(ref))+'</b>'):'')+
         (qnd?('<br><span class="mini">'+_esc(String(qnd))+'</span>'):'')+
       '</span>'+
       '<button type="button" class="ic" style="font-weight:700" '+
         'onclick="carregarParaEditar(\''+d.id+'\')">Abrir esta</button>'+
     '</div>';
-  }).join('');
-  var sobra=(lista.length>4)?('<div class="mini" style="margin-top:4px">e mais '+(lista.length-4)+'…</div>'):'';
+  }
+  function bloco(arr,titulo,recado){
+    if(!arr.length)return '';
+    var cab='<div style="margin-top:8px"><b>'+titulo+'</b>'+
+      '<br><span class="mini">'+recado+'</span></div>';
+    var mais=(arr.length>3)?('<div class="mini" style="margin-top:4px">e mais '+(arr.length-3)+'…</div>'):'';
+    return cab+arr.slice(0,3).map(linhaDe).join('')+mais;
+  }
+  var abertas=lista.filter(function(d){ return (d.status||'Pendente')!=='Atendido'; });
+  var orcs=lista.filter(function(d){ return (d.status||'Pendente')==='Atendido'; });
+  var titulo=abertas.length
+    ? ('Este cliente já tem '+(abertas.length===1?'uma entrada aberta':(abertas.length+' entradas abertas'))+'.')
+    : 'Este cliente já tem orçamento enviado, sem resposta registrada.';
   box.innerHTML='<div class="alert" style="margin:0;background:#FFF8DC;border-left:4px solid #FFCC00">'+
-    '<b>Este cliente já tem '+(lista.length===1?'uma entrada aberta':(lista.length+' entradas abertas'))+'.</b><br>'+
-    '<span class="mini">Se for o mesmo trabalho, abra a que já existe em vez de lançar outra — '+
-    'senão as informações ficam divididas em duas fichas. Se for pedido diferente, pode seguir normalmente.</span>'+
-    linhas+sobra+'</div>';
+    '<b>'+titulo+'</b>'+
+    bloco(abertas,'Entrada aberta',
+      'Se for o mesmo trabalho, abra a que já existe em vez de lançar outra — senão as '+
+      'informações ficam divididas em duas fichas. Se for pedido diferente, pode seguir normalmente.')+
+    bloco(orcs,'Orçamento enviado, sem resposta',
+      'O orçamento já saiu e o cliente ainda não respondeu. Se esta entrada é o mesmo '+
+      'trabalho, abra a que existe; se o cliente aprovou, marque o resultado na ficha dele.')+
+    '</div>';
   box.classList.remove('hide');
 }
 function _preencheCliente(){
@@ -5785,6 +5875,10 @@ var RESULTADOS_ORC=[
   {v:'Aprovado',       rot:'Aprovado — virou pedido',  curto:'Aprovado',     bg:'#D1F2EB', fg:'#0E6655'},
   {v:'Recusado preço', rot:'Não aprovado — preço',     curto:'Preço',        bg:'#FADBD8', fg:'#922B21'},
   {v:'Recusado prazo', rot:'Não aprovado — prazo',     curto:'Prazo',        bg:'#FDEBD0', fg:'#9C640C'},
+  /* 08/12/2026 - a Mari escreveu "rejeitado pelo custo, entrega, QUALIDADE" e
+     qualidade nao existia nas opcoes: quem recusava por qualidade nao tinha
+     onde registrar e caia em "Sem resposta", que diz outra coisa. */
+  {v:'Recusado qualidade', rot:'Não aprovado — qualidade', curto:'Qualidade', bg:'#F5D5E0', fg:'#7B2446'},
   {v:'Sem resposta',   rot:'Cliente não respondeu',    curto:'Sem resposta', bg:'#EAECEE', fg:'#5D6D7E'}
 ];
 function _resInfo(v){
@@ -6005,6 +6099,7 @@ function renderDash(arr){
   const rApr=comOrc.filter(d=>d.resultadoOrc==='Aprovado').length;
   const rPreco=comOrc.filter(d=>d.resultadoOrc==='Recusado preço').length;
   const rPrazo=comOrc.filter(d=>d.resultadoOrc==='Recusado prazo').length;
+  const rQual=comOrc.filter(d=>d.resultadoOrc==='Recusado qualidade').length;
   const rFalta=comOrc.filter(d=>!_resInfo(d.resultadoOrc)).length;
   const tipos={};arr.forEach(d=>{const t=(d.servico||'—').split(' — ')[0];tipos[t]=(tipos[t]||0)+1;});
   const maxT=Math.max.apply(null,Object.values(tipos));
@@ -6020,6 +6115,7 @@ function renderDash(arr){
     <div class="kpi"><div class="kn" style="color:#0E6655">${rApr}</div><div class="kl">Orçamentos aprovados</div></div>
     <div class="kpi"><div class="kn" style="color:#922B21">${rPreco}</div><div class="kl">Perdidos no preço</div></div>
     <div class="kpi"><div class="kn" style="color:#9C640C">${rPrazo}</div><div class="kl">Perdidos no prazo</div></div>
+    <div class="kpi"><div class="kn" style="color:#7B2446">${rQual}</div><div class="kl">Perdidos na qualidade</div></div>
     <div class="kpi"><div class="kn" style="color:#7F8C8D">${rFalta}</div><div class="kl">Falta informar</div></div>
   </div>`:'');
   const bars=Object.entries(tipos).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`
@@ -6486,7 +6582,11 @@ function carregarParaEditar(id){
     if(est){const c=[].slice.call(pe.querySelectorAll('.echip')).find(x=>x.dataset.ev===est);if(c)c.click();}
     // ---- desenho ----
     // "Tem desenho?" não tem coluna na planilha: deduz pela foto do desenho
-    var _des=p.desenhoSN||(p.desenhoFoto?'Sim':'Não');
+    /* 08/12/2026 - a planilha passou a dizer que o desenho EXISTE (coluna 67).
+       Sem isso, _des caia em 'Não' em todo computador que lia da planilha, e
+       salvar gravava esse 'Não' por cima de um 'Sim' verdadeiro. */
+    if(p.desenhoArq)pecasState[pid].desenhoArq=true;
+    var _des=p.desenhoSN||((p.desenhoFoto||p.desenhoArq)?'Sim':'Não');
     {const b=[].slice.call(pe.querySelectorAll('.deseg button')).find(x=>x.dataset.v===_des);if(b)b.click();}
     if(p.desenhoFoto){pecasState[pid].desenhoFoto=p.desenhoFoto;renderDesenho(pid);}
     // ---- fotos da peça ----
