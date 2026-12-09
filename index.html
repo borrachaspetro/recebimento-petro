@@ -804,7 +804,7 @@ const pecasState={}; // id -> {cb:'', visual:{}}
    estiver diferente do dos outros, aquele aparelho está atrasado.
    ATENÇÃO: "R 02-1" é a revisão do FORMULÁRIO (documento do SGQ) e não muda
    junto — são coisas diferentes. */
-const APP_VERSAO='v86';
+const APP_VERSAO='v87';
 const APP_DATA='07/12/2026';
 const SHEET_URL_PADRAO='https://script.google.com/macros/s/AKfycby1_Z5dh1Ug3lZe-ZPft0jGvdNpUB7celSCpWeY25q7Vb9YctDB81gKXrnYJRn1fWHlAw/exec';
 const CHAVE='petro-r02-9f4c1a';
@@ -3435,6 +3435,12 @@ function coletar(pecas){
        partir do que o app mandou. Sem esta linha, abrir e salvar uma ficha
        limparia o resultado na planilha, calado. */
     resultadoOrc:prev.resultadoOrc||'', resultadoOrcEm:prev.resultadoOrcEm||0,
+    /* 08/12/2026 - o carimbo da limpeza vai junto porque a acao 'editar' do
+       Apps Script repoe o resultado guardado quando o payload vem vazio (foi
+       escrito para o aparelho antigo, que nao manda o campo). E ele que diz
+       ao Apps Script que este vazio foi pedido, e nao esquecido. */
+    resultadoOrcLimpoEm:prev.resultadoOrcLimpoEm||0,
+    resultadoOrcLimpoDe:prev.resultadoOrcLimpoDe||'',
     etapa:prev.etapa||'comercial', jaEnviado:prev.jaEnviado||false,
     resp:val('resp'),data:val('data'),cliente:val('cliente'),refCliente:val('refCliente'),contato:val('contato'),fone:val('fone'),
     transp:sel.transp+(sel.transp==='Transportadora'||sel.transp==='Outros'?(' — '+val('transpDesc')):''),
@@ -5574,6 +5580,24 @@ function carregarNuvem(tent,jaTenho){
              prova nada. Sem isto, uma linha da planilha que venceu por outro
              motivo apagaria a resposta que a pessoa acabou de dar. */
           if(r.resultadoOrc&&!c.resultadoOrc){c.resultadoOrc=r.resultadoOrc;c.resultadoOrcEm=r.resultadoOrcEm;}
+          /* ... E O OUTRO LADO DA MESMA MOEDA - 08/12/2026 (R145).
+             Desde que da para TIRAR um resultado posto por engano, o vazio
+             deste aparelho pode ser a resposta, e nao a falta dela. Sem o que
+             vem abaixo, a planilha que vencesse por qualquer outro motivo
+             (alguem editou a ficha noutro computador antes de a limpeza
+             chegar la) traria o resultado de volta, calado.
+             A limpeza resiste ao que ELA MESMA apagou, e so a isso: se a
+             planilha mostra um resultado DIFERENTE do que foi tirado, alguem
+             respondeu depois, e essa resposta vale. Respondida de novo com o
+             MESMO valor, os dois casos ficam indistinguiveis, e aqui o certo
+             e ficar com o vazio - a ficha passa a dizer "falta responder", que
+             esta na tela e se corrige em um clique, em vez de afirmar um
+             resultado que ninguem confirmou. */
+          else if(c.resultadoOrc&&r.resultadoOrcLimpoEm
+                  &&c.resultadoOrc===r.resultadoOrcLimpoDe){
+            c.resultadoOrc='';c.resultadoOrcEm=0;
+            c.resultadoOrcLimpoEm=r.resultadoOrcLimpoEm;
+            c.resultadoOrcLimpoDe=r.resultadoOrcLimpoDe;}
           venceu=c;
         }
         if(!c)return;
@@ -5930,7 +5954,7 @@ function abrirResultado(id,concluirDepois){
         +';border-radius:9px;padding:11px 14px;font-weight:700;cursor:pointer"'
         +' data-res="'+o.v+'" onclick="escolherResultado(this.getAttribute(\'data-res\'))">'
         +o.rot+(marcado?'  (marcado hoje)':'')+'</button>';
-    }).join('');
+    }).join('')+_opcaoTirarResultado(d);
   }
   var rod=document.getElementById('resRodape');
   if(rod)rod.textContent=_resConcluir
@@ -5962,8 +5986,38 @@ function resultadoSemInformar(){
   fecharResultado();
   window.marcarAtendido(id);
 }
+/* TIRAR UM RESULTADO POSTO POR ENGANO - 08/12/2026 (R145) ====================
+   Medido em 08/12: escolhido um resultado, nao existia caminho de volta - so
+   trocar por outro. Com a quinta opcao ("Nao aprovado - qualidade") o clique
+   errado ficou mais provavel, e quem errava ficava com a ficha dizendo ao
+   indicador uma coisa que nao aconteceu.
+   A opcao de tirar SO aparece quando ha resultado marcado: numa ficha que
+   nunca teve um, ela nao teria o que fazer, e botao que nao faz nada confunde
+   (mesma razao do "Concluir sem informar" logo acima).
+   ATENCAO ao que isto significa: o vazio deixou de ser so ausencia de
+   resposta - ele pode ser a resposta. Tres lugares preenchiam o vazio a
+   partir do que estava guardado, e os tres foram medidos e ganharam guarda:
+   a mesclagem da planilha neste arquivo, a acao 'editar' do Apps Script, e
+   nenhum no Firebase (lá a ficha inteira vence pelo updatedAt). */
+function _opcaoTirarResultado(d){
+  if(!d||!_resInfo(d.resultadoOrc))return '';
+  return '<button class="btn" style="text-align:left;background:#fff;color:#5D6D7E'
+    +';border:1px dashed var(--borda);border-radius:9px;padding:11px 14px'
+    +';font-weight:700;cursor:pointer;margin-top:4px" onclick="limparResultado()">'
+    +'Tirar o resultado - foi engano</button>';
+}
+function limparResultado(){
+  var id=_resAlvo; if(id==null)return;
+  fecharResultado();
+  salvarResultadoOrc(id,'',false);
+}
 function salvarResultadoOrc(id,valor,concluirDepois){
-  var info=_resInfo(valor); if(!info)return;
+  var info=_resInfo(valor);
+  /* o vazio e uma ordem (tirar), nao lixo: passa. Qualquer outro valor que
+     nao esteja na lista continua barrado, como antes. */
+  var _limpar=(String(valor||'').trim()==='');
+  if(!info&&!_limpar)return;
+  var _v=_limpar?'':valor;
   var now=Date.now();
   /* ⚠️ LER MAL A LISTA NÃO PODE VIRAR GRAVAR LISTA VAZIA — 07/12/2026.
      A primeira versão disto engolia a falha do JSON.parse num catch vazio e
@@ -5975,18 +6029,30 @@ function salvarResultadoOrc(id,valor,concluirDepois){
   catch(e){ console.error('[Petro] lista local ilegível ao gravar o resultado', e); }
   if(!Array.isArray(arr)){ toast('Não consegui ler a lista deste aparelho — o resultado não foi gravado.'); return; }
   arr.forEach(function(a){ if(String(a.id)===String(id)){
-    a.resultadoOrc=valor; a.resultadoOrcEm=now; a.updatedAt=now; } });
+    /* o carimbo da limpeza separa "vazio porque tiraram" de "vazio porque
+       nunca respondeu", e guarda O QUE foi tirado: e assim que a mesclagem
+       reconhece um eco do passado e o distingue de uma resposta nova.
+       Tem de ser lido ANTES de o resultado ser apagado. */
+    if(_limpar){ a.resultadoOrcLimpoDe=a.resultadoOrc||''; a.resultadoOrcLimpoEm=now; }
+    a.resultadoOrc=_v; a.resultadoOrcEm=now; a.updatedAt=now; } });
   /* pelo _guardaReceb, como o marcarAtendido: aparelho cheio não pode matar a
      função antes de a informação chegar à planilha (lição de 02/10/2026) */
   _guardaReceb(arr);
   (LISTA_ATUAL||[]).forEach(function(a){ if(String(a.id)===String(id)){
-    a.resultadoOrc=valor; a.resultadoOrcEm=now; a.updatedAt=now; } });
-  if(SHEET_URL)postSheet(SHEET_URL,{action:'resultado',id:id,resultado:valor});
+    /* o carimbo da limpeza separa "vazio porque tiraram" de "vazio porque
+       nunca respondeu", e guarda O QUE foi tirado: e assim que a mesclagem
+       reconhece um eco do passado e o distingue de uma resposta nova.
+       Tem de ser lido ANTES de o resultado ser apagado. */
+    if(_limpar){ a.resultadoOrcLimpoDe=a.resultadoOrc||''; a.resultadoOrcLimpoEm=now; }
+    a.resultadoOrc=_v; a.resultadoOrcEm=now; a.updatedAt=now; } });
+  if(SHEET_URL)postSheet(SHEET_URL,{action:'resultado',id:id,resultado:_v});
   if(typeof window._fbForcarEnvio==='function')setTimeout(window._fbForcarEnvio,300);
   if(concluirDepois){ window.marcarAtendido(id,true); return; }
   if(typeof _marcarVolta==='function')_marcarVolta(id);
   renderFromArray(LISTA_ATUAL,document.getElementById('origemLbl').textContent,ACOES_ATUAL);
-  toast('Resultado: '+info.rot);
+  toast(_limpar
+    ? 'Resultado tirado. A ficha volta a avisar que falta responder.'
+    : 'Resultado: '+info.rot);
 }
 
 let STATUS_FILTRO='todos', AREA_FILTRO='todas', RES_FILTRO='todos';
