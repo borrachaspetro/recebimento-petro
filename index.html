@@ -3036,8 +3036,16 @@ function salvarFicha(enviarDepois){
   const d=coletar(pecas);
   // o que mudou é calculado ANTES de salvar, comparando com a versão anterior
   var _mudou=''; if(editId){ try{ _mudou=_diffFicha(_regAnterior(editId),d); }catch(e){} }
+  /* A PEÇA CHEGOU (09/12/2026): a solicitação virou "Peça recebida". Se o
+     orçamento já tinha sido concluído (Atendido), a ficha volta para
+     PENDENTE, senão ela sairia da fila de quem vai fazer o pedido. */
+  var _virouPeca=false;
+  if(editId){ _virouPeca=_marcarChegadaDaPeca(d,_regAnterior(editId)); }
   salvarLocal(d);
   enviarPlanilha(d,!!editId,_mudou);
+  if(_virouPeca && SHEET_URL){
+    try{ postSheet(SHEET_URL,{action:'status',id:d.id,status:d.status||'Pendente'}); }catch(e){}
+  }
   if(typeof _fotosEnviarNuvem==='function')_fotosEnviarNuvem(d); // sobe as fotos pra nuvem (chegam nas outras áreas)
   editId=null;
   limparForm(false);
@@ -3441,6 +3449,16 @@ function coletar(pecas){
        ao Apps Script que este vazio foi pedido, e nao esquecido. */
     resultadoOrcLimpoEm:prev.resultadoOrcLimpoEm||0,
     resultadoOrcLimpoDe:prev.resultadoOrcLimpoDe||'',
+    /* PEÇA CHEGOU EM — 09/12/2026 (pedido da Mari). Quando uma solicitação de
+       orçamento (sem peça) é aberta e salva como "Peça recebida", o rolo chegou:
+       carimba a hora. A lista passa a ordenar por ela (ver _ordemDaFicha) e
+       acende o aviso "peça chegou" até o comercial concluir. Fica só no
+       momento da virada; depois disso a hora é a que já estava. */
+    chegouEm:(function(){
+      var jaTinha=Number(prev.chegouEm)||0;
+      if(editId && prev.soOrcamento==='Sim' && !_soOrcamento()) return Date.now();
+      return jaTinha;
+    })(),
     etapa:prev.etapa||'comercial', jaEnviado:prev.jaEnviado||false,
     resp:val('resp'),data:val('data'),cliente:val('cliente'),refCliente:val('refCliente'),contato:val('contato'),fone:val('fone'),
     transp:sel.transp+(sel.transp==='Transportadora'||sel.transp==='Outros'?(' — '+val('transpDesc')):''),
@@ -5575,6 +5593,10 @@ function carregarNuvem(tent,jaTenho){
           if(r.jaEnviado&&!c.jaEnviado)c.jaEnviado=r.jaEnviado;
           if(r.pdfEnviado&&!c.pdfEnviado){c.pdfEnviado=r.pdfEnviado;c.pdfEnviadoEm=r.pdfEnviadoEm;}
           if(r.orcPronto&&!c.orcPronto)c.orcPronto=r.orcPronto;
+          /* PEÇA CHEGOU EM — 09/12/2026. Só existe porque alguém converteu a
+             solicitação em peça recebida; vazio não prova nada. Sem isto, uma
+             linha da planilha que venceu por outro motivo apagaria o aviso. */
+          if(r.chegouEm&&!c.chegouEm)c.chegouEm=r.chegouEm;
           /* RESULTADO DO ORÇAMENTO — 07/12/2026, mesma assimetria do status:
              resultado preenchido só existe porque alguém respondeu; vazio não
              prova nada. Sem isto, uma linha da planilha que venceu por outro
@@ -6065,6 +6087,36 @@ function setAreaFiltro(a){AREA_FILTRO=a;
 function setResFiltro(r){RES_FILTRO=r;
   document.querySelectorAll('#resFiltro .chip').forEach(c=>c.classList.toggle('on',c.dataset.r===r));
   filtrarLista();}
+/* A POSIÇÃO NA LISTA É A DO ÚLTIMO FATO NOVO — 09/12/2026 (pedido da Mari).
+   A lista ordenava só pelo ID (a hora em que a ficha NASCEU). Quando o rolo
+   chega e a entrada é feita em cima da solicitação de orçamento antiga, a ficha
+   continuava lá embaixo e o comercial não via que podia fazer o pedido. Agora
+   vale o maior entre a criação e a chegada da peça. Em ficha que ainda é só
+   orçamento a chegada não conta: ela não chegou. */
+function _ordemDaFicha(d){
+  var id=Number(d&&d.id)||0;
+  if(!d||d.soOrcamento==='Sim')return id;
+  var ch=Number(d.chegouEm)||0;
+  return (ch>1000000000000&&ch>id)?ch:id;
+}
+/* Chamada ao salvar uma ficha que já existia. Devolve true se a solicitação de
+   orçamento virou "Peça recebida" agora. Se o orçamento já tinha sido concluído
+   (Atendido), a ficha volta a PENDENTE, senão sairia da fila de quem vai fazer o
+   pedido. Separada do salvar para poder ser testada sem preencher o formulário. */
+function _marcarChegadaDaPeca(d,ant){
+  ant=ant||{};
+  var virou=(ant.soOrcamento==='Sim' && d.soOrcamento!=='Sim');
+  if(virou && (ant.status||'Pendente')==='Atendido'){
+    d.status='Pendente'; d.statusEm=Date.now(); d.atendidoEm='';
+  }
+  return virou;
+}
+/* O aviso fica enquanto a ficha estiver pendente: concluir é fazer o pedido. */
+function _pecaChegouAviso(d){
+  if(!d||d.soOrcamento==='Sim')return false;
+  if((d.status||'Pendente')==='Atendido')return false;
+  return (Number(d.chegouEm)||0)>1000000000000;
+}
 function filtrarLista(){
   const qel=document.getElementById('buscaCliente');
   const q=(qel?qel.value:'').toLowerCase().trim();
@@ -6087,7 +6139,7 @@ function filtrarLista(){
     if(q&&!(String(d.cliente||'').toLowerCase().includes(q)||String(d.nf||'').toLowerCase().includes(q)||_refDe(d).toLowerCase().includes(q)))return false;
     return true;
   });
-  arr.sort((a,b)=>(Number(b.id)||0)-(Number(a.id)||0)); // mais recente primeiro
+  arr.sort((a,b)=>_ordemDaFicha(b)-_ordemDaFicha(a)); // mais recente primeiro (09/12/2026: a chegada da peça conta)
   const box=document.getElementById('savedList');
   if(!LISTA_ATUAL.length){box.innerHTML='<div class="hint">Nenhum recebimento ainda.</div>';return;}
   if(!arr.length){box.innerHTML='<div class="hint">Nada encontrado.</div>';return;}
@@ -6109,6 +6161,10 @@ function filtrarLista(){
        história pela metade. A ficha concluída que passou pelo orçamento e está
        sem resultado mostra 'resultado?', e o selo é o botão: clicar abre a
        mesma janela. Marca que só acusa, sem levar até o conserto, vira enfeite. */
+    /* PEÇA CHEGOU (09/12/2026): verde cheio, para o comercial ver na lista, sem
+       abrir a ficha, que já pode fazer o pedido. Some quando concluir. */
+    const seloChegou=_pecaChegouAviso(d)
+      ? '<span class="badge" style="background:#1e9e54;color:#fff;font-weight:800">PEÇA CHEGOU · FAZER O PEDIDO</span>' : '';
     const _ri=_resInfo(d.resultadoOrc);
     const seloRes=_ri
       ? ('<span class="badge" style="background:'+_ri.bg+';color:'+_ri.fg+';font-weight:800;cursor:pointer" title="'+_ri.rot+' - tocar para trocar" onclick="abrirResultado(\''+d.id+'\',false)">'+_ri.curto+'</span>')
@@ -6120,11 +6176,11 @@ function filtrarLista(){
     const _tq=_plist.reduce((s,p)=>s+(parseInt(p&&p.qtde,10)||0),0);
     const _pcs=_np+' item(ns)'+(_tq?(' · '+_tq+' pç'):'');
     return `<div class="saved-item" data-id="${d.id}">
-      <div style="flex:1;min-width:0"><b>${d.cliente||'—'}</b>${_refDe(d)?(' <span class="mini" style="background:#f0f0f0;padding:1px 5px;border-radius:4px">'+_esc(_refDe(d))+'</span>'):''} ${d.nf?('· NF '+d.nf):''} ${selo} ${badge} ${seloRes}<br>
+      <div style="flex:1;min-width:0"><b>${d.cliente||'—'}</b>${_refDe(d)?(' <span class="mini" style="background:#f0f0f0;padding:1px 5px;border-radius:4px">'+_esc(_refDe(d))+'</span>'):''} ${d.nf?('· NF '+d.nf):''} ${selo} ${seloChegou} ${badge} ${seloRes}<br>
       <!-- quem fez e a que horas (28/10/2026): na lista, logo abaixo do cliente,
            que é onde a Suzana bate o olho para saber quando a admissão foi feita -->
       <span class="mini">${d.servico||''} · ${_pcs} · ${fmtData(d.data)}${d.resp?(' · '+d.resp):''}</span>
-      ${_registradoEm(d)?`<br><span class="mini" style="opacity:.85">🕒 ${d.soOrcamento==='Sim'?'solicitada':'admitida'} em ${_registradoEm(d)}</span>`:''}</div>
+      ${_registradoEm(d)?`<br><span class="mini" style="opacity:.85">🕒 ${d.soOrcamento==='Sim'?'solicitada':'admitida'} em ${_registradoEm(d)}</span>`:''}${(!d.soOrcamento&&Number(d.chegouEm)>1000000000000)?`<br><span class="mini" style="opacity:.85">📦 peça chegou em ${_horaBonitaData(new Date(Number(d.chegouEm)))}</span>`:''}</div>
       <div style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
         <button class="ic" title="Editar" onclick="carregarParaEditar('${d.id}')">✏️</button>
         <button class="ic" title="Abrir o PDF na tela (com opção de imprimir)" style="color:#C0392B;font-weight:800;font-size:12px" onclick="verPDF('${d.id}')">PDF</button>
